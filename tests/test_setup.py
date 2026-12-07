@@ -597,7 +597,10 @@ def test_linux_units_and_windows_tasks(tmp_path):
     main, dog = ET.fromstring(w[service.TASK].split("?>", 1)[1]), ET.fromstring(w[service.WATCHDOG_TASK].split("?>", 1)[1])
     ns = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
     get = lambda root, path: root.findtext(path, namespaces=ns)
-    assert get(main, "t:Actions/t:Exec/t:Command").endswith("pythonw.exe")
+    # pythonw.exe (no console window) when it exists beside python.exe; on Windows this made-up path does not,
+    # so the task falls back to python.exe itself
+    pyw = "C:/hs/.venv/Scripts/python.exe" if os.name == "nt" else str(Path("C:/hs/.venv/Scripts/pythonw.exe"))
+    assert get(main, "t:Actions/t:Exec/t:Command") == pyw
     assert get(main, "t:Actions/t:Exec/t:Arguments") == '-m headstart run --log "' + str(Path("C:/hs & co/data/headstart.log")) + '"'
     assert get(main, "t:Actions/t:Exec/t:WorkingDirectory") == str(Path("C:/hs & co")), "& is escaped, not broken"
     assert main.find("t:Triggers", ns) is None, "no 'at log on' trigger: schtasks refuses it without admin rights"
@@ -608,7 +611,7 @@ def test_linux_units_and_windows_tasks(tmp_path):
     assert get(main, "t:Settings/t:ExecutionTimeLimit") == "PT0S", "the default would stop the engine after 72 hours"
     assert get(dog, "t:Triggers/t:TimeTrigger/t:Repetition/t:Interval") == "PT5M"
     assert get(dog, "t:Actions/t:Exec/t:Arguments") == "-m headstart watchdog"
-    assert service.windows_run_command("C:/hs/.venv/Scripts/python.exe").endswith('pythonw.exe" -m headstart service start')
+    assert service.windows_run_command("C:/hs/.venv/Scripts/python.exe") == f'"{pyw}" -m headstart service start'
 
 
 def test_windows_install_uses_xml_tasks_and_a_run_entry(tmp_path, monkeypatch):
