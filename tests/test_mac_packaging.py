@@ -139,7 +139,11 @@ def test_names_agree_between_swift_python_and_scripts():
 
     identity = "Headstart Self-Signed Code Signing"
     assert f'NAME="{identity}"' in (MAC / "make-signing-identity.sh").read_text()
-    assert "/Headstart Self-Signed/" in (MAC / "build.sh").read_text()
+    build = (MAC / "build.sh").read_text()
+    assert f'IDENTITY_NAME="{identity}"' in build
+    # codesign on macOS 15 sees only keychains on the search list; the original list is put back on exit
+    assert 'security list-keychains -d user -s "$KC"' in build
+    assert 'security list-keychains -d user -s ${KC_LIST[@]+"${KC_LIST[@]}"}' in build
 
 
 def test_release_signature_is_pinned():

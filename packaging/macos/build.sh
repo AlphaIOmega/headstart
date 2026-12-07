@@ -127,16 +127,33 @@ if [[ -n "${SIGN_P12:-}" ]]; then
   [[ -f "$SIGN_P12" && -n "${SIGN_P12_PASSWORD:-}" ]] || fail "SIGN_P12 must be a file and SIGN_P12_PASSWORD set"
   KC="$OUT/signing.keychain-db"
   KCPASS="$(openssl rand -hex 16)"
+  # codesign on macOS 15 finds an identity only in a keychain on the user's search list, even with
+  # --keychain ("The specified item could not be found in the keychain"). Put ours first for the build;
+  # on exit, success or failure, put the original list back and delete the keychain.
+  KC_LIST=()
+  while IFS= read -r k; do
+    k="${k#"${k%%[![:space:]]*}"}"; k="${k#\"}"; k="${k%\"}"
+    [[ -n "$k" ]] && KC_LIST+=("$k")
+  done < <(security list-keychains -d user)
+  cleanup_kc() {
+    security list-keychains -d user -s ${KC_LIST[@]+"${KC_LIST[@]}"} 2>/dev/null || true
+    security delete-keychain "$KC" 2>/dev/null || true
+  }
+  trap cleanup_kc EXIT
   security create-keychain -p "$KCPASS" "$KC"
   security set-keychain-settings -lut 3600 "$KC"
   security unlock-keychain -p "$KCPASS" "$KC"
   security import "$SIGN_P12" -k "$KC" -P "$SIGN_P12_PASSWORD" -T /usr/bin/codesign >/dev/null
   security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KCPASS" "$KC" >/dev/null
-  IDENTITY="$(security find-identity -p codesigning "$KC" | awk -F'"' '/Headstart Self-Signed/{print $2; exit}')"
-  [[ -n "$IDENTITY" ]] || fail "no Headstart signing identity in $SIGN_P12"
-  cleanup_kc() { security delete-keychain "$KC" 2>/dev/null || true; }
-  trap cleanup_kc EXIT
-  echo "identity: $IDENTITY"
+  security list-keychains -d user -s "$KC" ${KC_LIST[@]+"${KC_LIST[@]}"}
+  # Sign by the certificate's SHA-1 fingerprint, so no other identity can match by name.
+  IDENTITY_NAME="Headstart Self-Signed Code Signing"
+  IDENTITY="$(security find-identity -p codesigning "$KC" \
+    | awk -v want="\"$IDENTITY_NAME\"" 'index($0, want) && !n++ { print $2 }')"
+  [[ "$IDENTITY" =~ ^[0-9A-F]{40}$ ]] || fail "no \"$IDENTITY_NAME\" identity in $SIGN_P12"
+  [[ "$(security find-identity -p codesigning)" == *"$IDENTITY"* ]] \
+    || fail "the signing identity is not visible on the keychain search list"
+  echo "identity: $IDENTITY_NAME ($IDENTITY)"
 elif [[ "$RELEASE" == 1 && "${ALLOW_ADHOC:-0}" != 1 ]]; then
   fail "RELEASE=1 needs SIGN_P12 and SIGN_P12_PASSWORD (a stable signature across versions)"
 else
