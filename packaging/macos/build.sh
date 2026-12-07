@@ -162,11 +162,13 @@ done
 sign "$MAC/app.entitlements" "$APP"
 
 step "Verify signatures"
+RUNTIME_FLAGS='flags=0x[0-9a-f]+\([^)]*runtime[,)]'
 codesign --verify --deep --strict --verbose=1 "$APP"
 while IFS= read -r f; do
   codesign --verify --strict "$f" || fail "bad signature: ${f#$APP/}"
   info="$(codesign -dv "$f" 2>&1)"                   # captured first: grep -q in a pipe would cut it short
-  [[ "$info" == *"(runtime)"* ]] || fail "no Hardened Runtime: ${f#$APP/}"
+  # "flags=0x10000(runtime)" with the identity, "flags=0x10002(adhoc,runtime)" when ad-hoc signed
+  [[ "$info" =~ $RUNTIME_FLAGS ]] || fail "no Hardened Runtime: ${f#$APP/}"
 done < "$MACHO_LIST"
 codesign -d -r- "$APP" 2>&1 | { grep designated || true; } | tee "$OUT/designated-requirement.txt"
 if [[ "$IDENTITY" != "-" ]]; then

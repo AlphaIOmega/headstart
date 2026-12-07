@@ -18,6 +18,9 @@ from headstart import onboarding as ob
 from headstart.desktop import control, engine, macsecrets, paths, prefs
 
 mac_only = pytest.mark.skipif(sys.platform != "darwin", reason="CommonCrypto and the Mac app exist only on macOS")
+# Pure logic that still leans on Unix: select() on pipes, ":"-joined paths, Playwright's Mac driver layout.
+# Runs on macOS and Linux CI; Windows has its own app and never takes these paths.
+not_windows = pytest.mark.skipif(sys.platform == "win32", reason="Unix pipes, paths and driver layout")
 KEY = bytes(range(32))
 
 
@@ -176,6 +179,7 @@ def _events(stream, n, timeout=10):
     return out
 
 
+@not_windows
 def test_channel_reads_the_key_then_runs_commands_and_stops_on_eof():
     import threading
     ein, app_out, app_in, eout = _pipes()
@@ -302,6 +306,7 @@ def test_browser_status_offers_the_download_only_in_the_mac_app(monkeypatch, tmp
     assert browser.status({"apply": {"browser_channel": ""}})["offer"] is False
 
 
+@not_windows
 def test_browser_download_runs_the_bundled_driver_once(monkeypatch, tmp_path):
     monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(tmp_path))
     monkeypatch.setenv("HEADSTART_APP", "mac")
@@ -328,6 +333,7 @@ def test_browser_download_runs_the_bundled_driver_once(monkeypatch, tmp_path):
     assert cmd[-2:] == ["install", "chromium"] and where == str(tmp_path) and stdin == subprocess.DEVNULL
 
 
+@not_windows
 def test_browser_download_failure_is_reported(monkeypatch, tmp_path):
     monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(tmp_path))
     monkeypatch.setenv("HEADSTART_APP", "mac")
@@ -343,6 +349,7 @@ def test_browser_download_failure_is_reported(monkeypatch, tmp_path):
 
 # ---- paths, doctor and service inside the app ----------------------------------------------------------------
 
+@not_windows
 def test_mac_path_puts_tool_folders_first_once():
     home = os.path.expanduser("~")
     out = paths.mac_path(f"/usr/bin:/opt/homebrew/bin:/bin:{home}/.local/bin").split(":")
