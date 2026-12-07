@@ -1,0 +1,14 @@
+{% extends "setup_base.html" %}
+{% block step %}
+<h1>Check the facts</h1>
+<p class="sub">This is your career bank: the only place {{ app_name() }} takes facts about you from. Every resume line and cover-letter sentence it writes must point back to a line here, and a number that is not here cannot appear in a draft. Fix anything that is wrong, delete anything you would not put on a resume, and add what is missing.</p>
+{% if is_draft %}<div class="alert warn" role="status">This is a draft read from your documents. Nothing is saved until you press Save at the bottom.</div>{% endif %}
+{% for n in notes %}<div class="alert warn">{{ n }}</div>{% endfor %}
+<div id="bank-editor" aria-live="polite"><p class="sub">Loading the editor…</p></div>
+<noscript><div class="alert bad">This step needs JavaScript switched on in your browser.</div></noscript>
+<div class="sticky-actions wiz-save">
+  <button class="btn" type="button" id="bank-save">Save my career bank and continue</button>
+  <small id="bank-status" role="status"></small>
+</div>
+<script type="application/json" id="bank-data">{{ {"bank": bank, "categories": categories}|tojson }}</script>
+{% endblock %}

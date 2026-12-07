@@ -1,0 +1,23 @@
+# Everything the Windows build installs, locked with hashes into requirements.lock by:
+#   uv pip compile packaging/windows/requirements.in --python-platform x86_64-pc-windows-msvc \
+#     --python-version 3.12 --generate-hashes --exclude-newer <date two weeks ago> -o packaging/windows/requirements.lock
+# and for the Linux test job, the same with --python-platform x86_64-unknown-linux-gnu -o requirements-linux-ci.lock
+# Keep the first block in step with [project] dependencies in pyproject.toml (tests/test_packaging.py checks).
+fastapi
+uvicorn
+httpx
+pyyaml
+python-docx
+jinja2
+python-multipart
+pypdf
+playwright
+click
+anthropic
+# the app: tray icon and window (pyproject [windows])
+pywebview>=6.2,<7
+pystray>=0.19.5,<0.20
+pillow>=11
+# build and test only (not shipped)
+pyinstaller>=6.22,<7
+pytest

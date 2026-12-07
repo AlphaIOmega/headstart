@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% import "_icons.html" as ic %}
+{% block title %}Today · {{ app_name() }}{% endblock %}
+{% block main_class %}wide{% endblock %}
+{% block content %}
+{% set pct = [100, (goal.done / (goal.goal or 1) * 100)|round|int]|min %}
+{% set act = ready|length + submit|length %}
+{% set soon = interviews|length + followups|length %}
+<section class="hero">
+  <div class="ring" role="img" aria-label="{{ goal.done }} of {{ goal.goal }} applications today">
+    <svg viewBox="0 0 100 100"><circle class="track" cx="50" cy="50" r="42" fill="none" stroke-width="10"/>
+      <circle class="prog" cx="50" cy="50" r="42" fill="none" stroke-width="10" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="{{ 263.9 * (1 - pct / 100) }}"/></svg>
+    <div class="rl"><span><b>{{ goal.done }}/{{ goal.goal }}</b><small>today</small></span></div>
+  </div>
+  <div>
+    <h1>{% if nothing %}All clear{% elif act %}{{ act }} thing{{ "s" if act != 1 }} to act on{% else %}Nothing to submit right now{% endif %}</h1>
+    <p class="sub" style="margin:0">{% if goal.streak %}{{ goal.streak }}-day streak · {% endif %}{{ goal.week }} application{{ "s" if goal.week != 1 }} this week{% if replies %} · {{ replies|length }} repl{{ "ies" if replies|length != 1 else "y" }} to confirm{% endif %}</p>
+    <div>
+      {% for i in interviews[:2] %}<a class="nextup" href="/job/{{ i.job_id }}/prep">{{ ic.i("interviews", 18) }}{{ i.company }} · {{ i.when }}</a>{% endfor %}
+      {% if ready %}<a class="nextup" href="/today/review">{{ ic.i("flame", 18) }}Review packets one by one</a>{% endif %}
+    </div>
+  </div>
+</section>
+
+<div class="tabset lanes" id="today">
+  <nav class="seg" aria-label="Today">
+    <button data-tab="act" data-count="{{ act }}">{{ ic.i("flame", 17) }}Act now{% if act %}<span class="badge hot">{{ act }}</span>{% endif %}</button>
+    <button data-tab="soon" data-count="{{ soon }}">{{ ic.i("interviews", 17) }}Coming up{% if soon %}<span class="badge">{{ soon }}</span>{% endif %}</button>
+    <button data-tab="leads" data-count="{{ scored|length + replies|length }}">{{ ic.i("spark", 17) }}Leads{% if scored or replies %}<span class="badge">{{ scored|length + replies|length }}</span>{% endif %}</button>
+  </nav>
+
+  <section class="pane" data-pane="act">
+    <h2 class="lane-h">{{ ic.tile("flame", 20) }}Act now{% if act %}<span class="badge hot">{{ act }}</span>{% endif %}</h2>
+    {% if ready %}<p class="sub" style="margin:.1rem 0 .5rem">Ready to review, most urgent first</p>
+    <div class="board">{% for j in ready %}{{ m.row(j, ((j.blocking ~ " line" ~ ("s" if j.blocking != 1 else "") ~ " to check") if j.blocking else "packet ready"), "bad" if j.blocking else "go") }}{% endfor %}</div>{% endif %}
+    {% if submit %}<p class="sub" style="margin:.8rem 0 .5rem">Approved, submit these</p>
+    <div class="board">{% for j in submit %}{{ m.row(j, "form prefilled, submit it" if j.status == "filled" else "open the apply kit", "go", "/job/" ~ j.id ~ "/apply") }}{% endfor %}</div>{% endif %}
+    {% if not act %}<div class="board"><div class="empty">Nothing to act on. New roles push to your phone the moment they post.</div></div>{% endif %}
+  </section>
+
+  <section class="pane" data-pane="soon">
+    <h2 class="lane-h">{{ ic.tile("interviews", 20) }}Coming up{% if soon %}<span class="badge">{{ soon }}</span>{% endif %}</h2>
+    <div class="board">
+    {% for i in interviews %}
+      <a class="row hot" href="/job/{{ i.job_id }}/prep"><span class="clock fresh" style="font-size:1.25rem">{{ KIND_SHORT.get(i.kind, "Talk") }}</span>
+        <span><span class="title">{{ i.company }}</span><span class="sub">{{ i.when }}{% if i.with_whom %} · {{ i.with_whom }}{% endif %}</span><span class="state go">open your prep sheet</span></span><span></span></a>
+    {% endfor %}
+    {% for j in followups %}
+      <div class="row"><span class="clock stale" data-ts="{{ j.applied_at }}">{{ j.applied_at|clock }}</span>
+        <span><a class="title" href="/job/{{ j.id }}#followup">Follow up · {{ j.company }}</a><span class="sub">{{ j.title }}{% if j.follow_ups %} · followed up {{ j.follow_ups }}×{% endif %}</span>
+          <span class="actions" style="margin:.35rem 0 0">
+            <a class="btn small" href="/job/{{ j.id }}#followup">See the draft</a>
+            <form method="post" action="/job/{{ j.id }}/followup/sent"><input type="hidden" name="back" value="/today"><button class="btn small ghost">I sent it</button></form>
+            <form method="post" action="/job/{{ j.id }}/followup/snooze"><input type="hidden" name="back" value="/today"><button class="btn small ghost">Later</button></form>
+            <form method="post" action="/job/{{ j.id }}/followup/stop" data-confirm="Stop following up and mark it as no response?"><input type="hidden" name="back" value="/today"><button class="btn small ghost">Give up</button></form>
+          </span></span><span></span></div>
+    {% endfor %}
+    {% if not soon %}<div class="empty">No interviews or follow-ups due.</div>{% endif %}
+    </div>
+  </section>
+
+  <section class="pane" data-pane="leads">
+    <h2 class="lane-h">{{ ic.tile("spark", 20) }}Leads{% if scored or replies %}<span class="badge">{{ scored|length + replies|length }}</span>{% endif %}</h2>
+    <div class="board">
+    {% for r in replies %}
+      <a class="row hot" href="/replies"><span class="clock warm" style="font-size:1.3rem">{{ ic.i("replies", 26) }}</span>
+        <span><span class="title">{{ r.company }}</span><span class="sub">looks like {{ r.kind_text }}</span><span class="state go">confirm it</span></span><span></span></a>
+    {% endfor %}
+    {% if careers_due %}
+      <a class="row" href="/careers"><span class="clock stale" style="font-size:1.3rem">{{ ic.i("pin", 26) }}</span>
+        <span><span class="title">Careers pages</span><span class="sub">{{ careers_due }} compan{{ "ies" if careers_due != 1 else "y" }} Headstart cannot read for you</span><span class="state go">take a look</span></span><span></span></a>
+    {% endif %}
+    {% for j in scored %}{{ m.row(j, ("adjacent role" if j.tier == "adjacent" else "a stretch") ~ ", worth a draft?") }}{% endfor %}
+    {% if not scored and not replies and not careers_due %}<div class="empty">No replies to confirm and nothing waiting for a draft.</div>{% endif %}
+    </div>
+  </section>
+</div>
+{% endblock %}

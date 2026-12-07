@@ -1,0 +1,15 @@
+<form method="post" action="/job/{{ job.id }}/interviews" class="card">
+  <h3 style="margin-top:0">Add an interview</h3>
+  <div class="inline">
+    <div style="flex:2;min-width:12rem"><label>Date and time</label><input type="datetime-local" name="starts" required></div>
+    <div style="flex:2;min-width:10rem"><label>Time zone</label><select name="tz">{% for z in zones %}<option value="{{ z }}" {{ "selected" if z == default_tz }}>{{ z.replace("America/", "").replace("_", " ") }}</option>{% endfor %}</select></div>
+    <div style="flex:1;min-width:6rem"><label>Minutes</label><input type="text" name="minutes" value="45" inputmode="numeric"></div>
+  </div>
+  <div class="inline">
+    <div style="flex:1;min-width:10rem"><label>Kind</label><select name="kind">{% for k in kinds %}<option value="{{ k }}">{{ KIND_TEXT[k] }}</option>{% endfor %}</select></div>
+    <div style="flex:2;min-width:10rem"><label>With</label><input type="text" name="with_whom" placeholder="Name, role"></div>
+    <div style="flex:2;min-width:10rem"><label>Where</label><input type="text" name="place" placeholder="Zoom link, phone, address"></div>
+  </div>
+  <label>Notes (what the email said, who else is on the panel)</label><textarea name="notes"></textarea>
+  <div class="actions"><button class="btn small">Save interview</button><small>Adds it to your calendar feed, sets a reminder an hour before, and drafts a prep sheet.</small></div>
+</form>

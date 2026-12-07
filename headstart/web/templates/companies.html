@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% import "_company.html" as co %}
+{% import "_icons.html" as ic %}
+{% block title %}Companies · {{ app_name() }}{% endblock %}
+{% block main_class %}wide{% endblock %}
+{% block content %}
+{% if not features().equity %}
+<div class="phead">{{ ic.tile("companies") }}<div class="ptext"><h1>Companies</h1><p class="sub">Companies with roles in play: what they sell and how often they hire for roles like yours.</p></div>
+  <div class="pact"><form class="inline" method="get"><input type="search" name="q" value="{{ q }}" placeholder="Find a company"></form></div></div>
+<div class="grid3">
+  {% for c in cards %}
+  <a class="card cocard" href="/company/{{ c.key|urlencode }}">
+    <b>{{ c.company }}</b>
+    <span class="sub" style="display:block;margin:.25rem 0">{{ c.sector }}{% if c.velocity.se_roles %} · {{ c.velocity.se_roles }} matching posting{{ "s" if c.velocity.se_roles != 1 }}{% endif %}</span>
+    {% if c.integrations %}<span class="chips" style="margin-top:.35rem">{% for i in c.integrations[:4] %}<span class="chip">{{ i.name }}</span>{% endfor %}</span>{% endif %}
+  </a>
+  {% else %}<p class="muted-empty">No companies with roles in play yet.</p>{% endfor %}
+</div>
+{% else %}
+<div class="phead">{{ ic.tile("companies") }}<div class="ptext"><h1>Companies</h1><p class="sub">Companies with roles in play, by how close they look to an IPO or sale. Stage comes from SEC filings first, then funding you pasted, then the AI's (unverified) memory.</p></div>
+  <div class="pact"><form class="inline" method="get"><input type="search" name="q" value="{{ q }}" placeholder="Find a company"></form></div></div>
+{% set lanes = [("watch", "Late stage or IPO filed", "flame", ["late", "ipo_filed"]), ("growth", "Growth stage", "learn", ["growth"]), ("early", "Early stage", "spark", ["early"]), ("public", "Public", "insights", ["public", "recent_ipo"]), ("owned", "Acquired or private equity", "companies", ["acquired"]), ("unknown", "Not checked yet", "history", ["unknown"])] %}
+<div class="tabset lanes" id="companies">
+  <nav class="seg" aria-label="Stages">{% for k, label, icon, sts in lanes %}{% set n = cards|selectattr("eq.stage", "in", sts)|list|length %}<button data-tab="{{ k }}" data-count="{{ n if k != 'unknown' else 0 }}">{{ ic.i(icon, 17) }}{{ label }}{% if n %}<span class="badge {{ 'hot' if k == 'watch' }}">{{ n }}</span>{% endif %}</button>{% endfor %}</nav>
+  {% for k, label, icon, sts in lanes %}{% set col = cards|selectattr("eq.stage", "in", sts)|list %}
+  <section class="pane" data-pane="{{ k }}">
+    <h2 class="lane-h">{{ ic.tile(icon, 20) }}{{ label }}<span class="badge {{ 'hot' if k == 'watch' and col }}">{{ col|length }}</span></h2>
+    {% for c in col %}
+    <a class="card cocard" href="/company/{{ c.key|urlencode }}#equity">
+      <span class="split"><b>{{ c.company }}</b><span class="stagepill {{ 'hot' if c.eq.stage in ('late', 'ipo_filed') }}">{{ c.eq.stage_text }}{% if c.eq.ticker %} · {{ c.eq.ticker }}{% endif %}</span></span>
+      <span class="sub" style="display:block;margin:.25rem 0">{{ c.sector }}{% if c.velocity.se_roles %} · {{ c.velocity.se_roles }} matching posting{{ "s" if c.velocity.se_roles != 1 }}{% endif %}{% if c.eq.why %} · {{ c.eq.why }}{% endif %}</span>
+      {% if c.eq.funding and c.eq.funding.last_round and c.eq.funding.last_round.series %}<span class="sub small" style="display:block">Last round {{ c.eq.funding.last_round.series }}{% if c.eq.funding.last_round.date %}, {{ c.eq.funding.last_round.date }}{% endif %}</span>{% endif %}
+      {% if c.integrations %}<span class="chips" style="margin-top:.35rem">{% for i in c.integrations[:4] %}<span class="chip">{{ i.name }}</span>{% endfor %}</span>{% endif %}
+    </a>
+    {% else %}<div class="board"><div class="empty">None.</div></div>{% endfor %}
+  </section>
+  {% endfor %}
+</div>
+<p class="sub small">Stages describe where a company is today, from public evidence. They are not predictions that an IPO or sale will happen. Lookups run in the background for companies with roles in play; open a company and use "Check again" to refresh it.</p>
+{% endif %}
+{% endblock %}

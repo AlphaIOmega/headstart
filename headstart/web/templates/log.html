@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+{% block title %}Log · {{ app_name() }}{% endblock %}
+{% import "_icons.html" as ic %}
+{% block main_class %}wide{% endblock %}
+{% block content %}
+<div class="phead">{{ ic.tile("log") }}<div class="ptext"><h1>Log</h1><p class="sub">Proof that Headstart is working: when it searched the job boards, what it found, pushed and asked the AI, and anything that went wrong. Times are the Headstart computer's ({{ tz }}).</p></div>
+  <div class="pact"><a class="btn small ghost" href="/log">Refresh</a></div></div>
+
+<div class="tabset" id="log" data-default="overview">
+  <nav class="seg" aria-label="Log"><button data-tab="overview">{{ ic.i("system", 17) }}Overview</button><button data-tab="searches">{{ ic.i("clock", 17) }}Searches</button><button data-tab="boards">{{ ic.i("sources", 17) }}Boards</button><button data-tab="activity">{{ ic.i("history", 17) }}Activity</button><button data-tab="problems">{{ ic.i("flame", 17) }}Problems{% if problems_recent %} <span class="badge hot">{{ problems_recent }}</span>{% endif %}</button><button data-tab="raw">{{ ic.i("doc", 17) }}Raw log</button></nav>
+
+<section class="pane" data-pane="overview">
+<div id="log-live">{% include "_log_live.html" %}</div>
+</section>
+
+<section class="pane" data-pane="searches">
+<div class="grid2">
+  <div class="card lg-filtered">
+    <div class="cardhead">{{ ic.tile("clock", 18) }}<h3>Minute by minute</h3></div>
+    <div class="lg-chips" role="group" aria-label="Show"><button class="chip" data-lgfilter="all" aria-pressed="true">All</button><button class="chip" data-lgfilter="found">New postings</button><button class="chip" data-lgfilter="match">Roles for you</button><button class="chip" data-lgfilter="bad">Board errors</button></div>
+    <div class="lg-list">
+      {% for m in minutes %}
+      <div class="lg-item{{ ' bad' if m.failed }}" data-k="{{ 'found ' if m.found }}{{ 'match ' if m.matched }}{{ 'bad' if m.failed }}">
+        <span class="lg-when">{{ m.time }}</span>
+        <span><b>{{ m.checks }}</b> board{{ "s" if m.checks != 1 }} searched{% if m.rounds > 1 %} <small class="dim">in {{ m.rounds }} rounds</small>{% endif %}{% if m.found %} · {{ m.found }} new posting{{ "s" if m.found != 1 }}{% if m.found_names|length <= 4 %} <small class="dim">({{ m.found_names|join(", ") }})</small>{% endif %}{% endif %}
+          {% if m.matched %}<span class="lg-sub lg-good">{{ m.matched }} matched your rules: {{ m.matched_names|join(", ") }}{% if m.pushed %} · {{ m.pushed }} pushed{% endif %}</span>{% endif %}
+          {% for name, err in m.errors %}<span class="lg-sub lg-bad">{{ name }} did not answer{% if err %}: {{ err }}{% endif %}</span>{% endfor %}
+        </span>
+      </div>
+      {% else %}
+      <p class="sub">Nothing recorded yet. The first row appears with the next board search.</p>
+      {% endfor %}
+      <p class="sub lg-none" hidden>Nothing like that in the last three hours.</p>
+    </div>
+    <p class="sub">The last three hours. History is kept for {{ keep_days }} days.</p>
+  </div>
+  <div>
+    <div class="card">
+      <div class="cardhead">{{ ic.tile("flame", 18) }}<h3>Quiet stretches</h3></div>
+      {% for g in gaps %}
+      <div class="lg-item{{ ' bad' if not g.restart }}"><span class="lg-when">{{ stamp(g.from, False) }}</span><span><b>{{ g.minutes }} min</b> with no board searched{% if g.ongoing %} and still going{% else %}, until {{ stamp(g.to, False) }}{% endif %}<span class="lg-sub">{{ "Headstart was restarted here." if g.restart else "No restart in the log: the Headstart computer was probably asleep, or the scanner stalled." }}</span></span></div>
+      {% else %}
+      <p class="sub">None in the last 24 hours{% if since %} of history{% endif %}. A quiet stretch is {{ quiet_after }} minutes or more in which no board was searched.</p>
+      {% endfor %}
+    </div>
+    <div class="card">
+      <div class="cardhead">{{ ic.tile("insights", 18) }}<h3>Hour by hour</h3></div>
+      <div class="lg-list short">
+      <table class="lg-t">
+        <tr><th>Hour</th><th class="num">Searches</th><th></th><th class="num">New</th><th class="num">For you</th><th class="num">Errors</th></tr>
+        {% for h in hours %}<tr><td class="lg-when">{{ h.label }}</td><td class="num">{{ "{:,}".format(h.checks) }}</td><td class="lg-barcell"><span class="lg-bar" style="width:{{ h.pct }}%"></span></td><td class="num">{{ h.found }}</td><td class="num">{{ h.matched or "" }}</td><td class="num{{ ' lg-bad' if h.failed }}">{{ h.failed or "" }}</td></tr>
+        {% else %}<tr><td class="dim" colspan="6">Nothing recorded yet.</td></tr>{% endfor %}
+      </table>
+      </div>
+    </div>
+    {% if days|length > 1 %}
+    <div class="card">
+      <div class="cardhead">{{ ic.tile("today", 18) }}<h3>Day by day</h3></div>
+      <table class="lg-t">
+        <tr><th>Day</th><th class="num">Searches</th><th class="num">Minutes searching</th><th class="num">New</th><th class="num">For you</th><th class="num">Errors</th></tr>
+        {% for d in days %}<tr><td>{{ d.label }}</td><td class="num">{{ "{:,}".format(d.checks) }}</td><td class="num">{{ d.up }}%</td><td class="num">{{ d.found }}</td><td class="num">{{ d.matched or "" }}</td><td class="num{{ ' lg-bad' if d.failed }}">{{ d.failed or "" }}</td></tr>{% endfor %}
+      </table>
+    </div>
+    {% endif %}
+  </div>
+</div>
+</section>
+
+<section class="pane" data-pane="boards">
+<div class="lg-filtered">
+<div class="lg-chips" role="group" aria-label="Show"><button class="chip" data-lgfilter="all" aria-pressed="true">All {{ boards|length }}</button><button class="chip" data-lgfilter="bad">Problems</button><button class="chip" data-lgfilter="hot">Every 3 min</button><button class="chip" data-lgfilter="normal">Every 8 min</button><button class="chip" data-lgfilter="slow">Every 30 min</button></div>
+<div class="scroll">
+<table class="lg-t">
+  <tr><th>Company</th><th>Board</th><th>Every</th><th>Last searched</th><th class="num">Took</th><th class="num">Open jobs</th><th>Next search</th><th>State</th></tr>
+  {% for b in boards %}
+  <tr data-k="{{ b.tier or 'normal' }}{{ ' bad' if b.state in ('failing', 'retrying', 'overdue') }}">
+    <td>{{ b.company }}</td><td class="dim">{{ b.source }}</td><td class="dim">{{ b.every|round|int }} min</td>
+    <td class="lg-when">{{ b.last }}{% if b.ago_s is not none %} <small class="dim">{{ span(b.ago_s) }} ago</small>{% endif %}</td>
+    <td class="num dim">{{ ("%.1f s"|format(b.last_ms / 1000)) if b.last_ms is not none else "–" }}</td>
+    <td class="num">{{ b.last_count if b.last_count is not none else "–" }}</td>
+    <td class="dim">{{ b.next }}</td>
+    <td>{% if b.state == "ok" %}<span class="lg-good">ok</span>{% elif b.state == "new" %}<span class="dim">waiting for its first search</span>{% elif b.state == "overdue" %}<span class="lg-bad">overdue</span>{% else %}<span class="lg-bad">{{ b.failures }} failed in a row{% if b.last_error %}: {{ b.last_error }}{% endif %}</span>{% endif %}</td>
+  </tr>
+  {% else %}<tr><td class="dim" colspan="8">No boards are being watched yet. Sources adds them.</td></tr>
+  {% endfor %}
+</table>
+<p class="sub lg-none" hidden>No boards like that.</p>
+</div>
+</div>
+</section>
+
+<section class="pane" data-pane="activity">
+<div class="card lg-filtered">
+  <div class="lg-chips" role="group" aria-label="Show"><button class="chip" data-lgfilter="all" aria-pressed="true">All</button><button class="chip" data-lgfilter="roles">Roles</button><button class="chip" data-lgfilter="push">Pushes</button><button class="chip" data-lgfilter="ai">AI calls</button><button class="chip" data-lgfilter="system">Headstart itself</button><button class="chip" data-lgfilter="bad">Failures</button></div>
+  <div class="lg-list tall">
+    {% for a in activity %}
+    <div class="lg-item{{ ' bad' if a.bad }}" data-k="{{ a.group }}{{ ' bad' if a.bad }}">
+      <span class="lg-when">{{ a.when }}</span>
+      <span><span class="lg-tag {{ a.group }}">{{ {"roles": "role", "push": "push", "ai": "AI", "system": "system"}[a.group] }}</span> {% if a.href %}<a href="{{ a.href }}">{{ a.text }}</a>{% else %}<b>{{ a.text }}</b>{% endif %}{% if a.sub %}<span class="lg-sub">{{ a.sub }}</span>{% endif %}</span>
+    </div>
+    {% else %}
+    <p class="sub">Nothing in the last 7 days.</p>
+    {% endfor %}
+    <p class="sub lg-none" hidden>Nothing like that in the last 7 days.</p>
+  </div>
+  <p class="sub">The last 7 days, newest first. Board searches are on the Searches tab.</p>
+</div>
+</section>
+
+<section class="pane" data-pane="problems">
+<div class="card lg-filtered">
+  <div class="lg-chips" role="group" aria-label="Show"><button class="chip" data-lgfilter="all" aria-pressed="true">All</button><button class="chip" data-lgfilter="bad">Errors</button><button class="chip" data-lgfilter="warn">Warnings</button><button class="chip" data-lgfilter="recent">Last 24 hours</button></div>
+  <div class="lg-list tall">
+    {% for p in problems %}
+    <div class="lg-item {{ p.level }}" data-k="{{ p.level }}{{ ' recent' if p.recent }}">
+      <span class="lg-when">{{ p.when }}</span>
+      <span><span class="lg-tag {{ p.level }}">{{ p.source }}</span> {{ p.text }}
+        {% if p.why and p.why != p.text %}<span class="lg-sub">{{ p.why }}{% if p.where %} <small class="dim">({{ p.where }})</small>{% endif %}</span>{% endif %}
+        {% if p.trace %}<details><summary>{{ "Full traceback" if p.why else "Rest of the message" }}</summary><pre class="code">{{ p.trace }}</pre></details>{% endif %}
+      </span>
+    </div>
+    {% else %}
+    <p class="sub">No warnings or errors in the last 7 days.</p>
+    {% endfor %}
+    <p class="sub lg-none" hidden>Nothing like that.</p>
+  </div>
+  <p class="sub">Warnings and errors from the last 7 days: the daemon's log file, plus failed AI calls, pushes and tasks. A single board that misses one search is retried on its own and is normal.</p>
+</div>
+</section>
+
+<section class="pane" data-pane="raw">
+<div class="card lg-filtered">
+  <div class="lg-chips" role="group" aria-label="Show"><button class="chip" data-lgfilter="all" aria-pressed="true">All</button><button class="chip" data-lgfilter="warn">Warnings and errors</button><button class="chip" data-lgfilter="scanner">Scanner</button><button class="chip" data-lgfilter="worker">Workers</button><button class="chip" data-lgfilter="daemon">Starts and stops</button></div>
+  <div class="lg-list tall lg-raw">
+    {% for e in logfile.tail %}
+    <div class="lg-line r{{ e.rank }}" data-k="{{ e.logger.split('.')[0] }}{{ ' warn' if e.rank >= 2 }}"><span class="lg-when">{{ e.when }}</span><span class="lg-lv">{{ e.level }}</span><span>{{ e.logger }}: {{ e.msg }}{% if e.more %}<details><summary>{{ e.why or "Rest of the message" }}</summary><pre class="code">{{ e.more|join("\n") }}</pre></details>{% endif %}</span></div>
+    {% else %}
+    <p class="sub">The log file is empty or missing.</p>
+    {% endfor %}
+    <p class="sub lg-none" hidden>No lines like that.</p>
+  </div>
+  <p class="sub">The newest {{ logfile.tail|length }} entries of <code>{{ logfile.path }}</code> ({{ (logfile.size / 1000)|round|int }} KB), newest first. Lines written before Nov 13 carried no date, so theirs is worked out from the order.</p>
+</div>
+</section>
+</div>
+{% endblock %}

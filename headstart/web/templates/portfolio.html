@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Portfolio · {{ app_name() }}{% endblock %}
+{% import "_icons.html" as ic %}
+{% block main_class %}wide{% endblock %}
+{% block content %}
+<div class="phead">{{ ic.tile("portfolio") }}<div class="ptext"><h1>Portfolio</h1></div></div>
+<p class="sub">Solutions-engineer hiring rewards proof that you can run discovery and demo. Case studies here are built from your career bank (and checked against it); export them as one web page and host it wherever you like. Nothing is published from here.</p>
+{% if state and state.state == "running" %}<div class="card"><p>Writing a case study… this page refreshes on its own.</p><meta http-equiv="refresh" content="12"></div>
+{% elif state and state.state == "failed" %}<div class="alert bad">Last attempt failed: {{ state.error }}</div>{% endif %}
+
+<div class="actions">
+  <a class="btn small ghost" href="/portfolio/preview" target="_blank">Preview the page</a>
+  <form method="post" action="/portfolio/export"><button class="btn small ghost">Export to a file</button></form>
+  <small>{% if pf.url %}Linked from your cover letters as {{ pf.url }}.{% else %}Once it is hosted, set portfolio.url in config.yaml and it is added to cover letters and the apply kit.{% endif %}</small>
+</div>
+
+<div class="tabset" id="portfolio">
+  <nav class="seg" aria-label="Portfolio"><button data-tab="cases">{{ ic.i("stories", 17) }}Case studies</button><button data-tab="demo">{{ ic.i("portfolio", 17) }}Demo checklist</button></nav>
+<section class="pane" data-pane="cases">
+{% for c in cases %}{% set b = c.body or {} %}
+<div class="card" id="c{{ c.id }}">
+  <h3 style="margin-top:0">{{ c.title }}{% if not c.published %} <small>· hidden</small>{% endif %}</h3>
+  <p>{{ b.summary }}</p>
+  {% for f in c.flags or [] %}<div class="flag warn">{{ f[0]|upper }}{{ f[1:] }}</div>{% endfor %}
+  <details><summary class="sub">Read and edit</summary>
+    <form method="post" action="/portfolio/case/{{ c.id }}/edit">
+      <label>Title</label><input type="text" name="title" value="{{ c.title }}">
+      {% for k in ("summary", "context", "problem") %}<label>{{ k|capitalize }}</label><textarea name="{{ k }}">{{ b[k] }}</textarea>{% endfor %}
+      <label>What you did (one step per line)</label><textarea name="approach" class="big">{{ (b.approach or [])|join("\n") }}</textarea>
+      <label>Outcome</label><textarea name="outcome">{{ b.outcome }}</textarea>
+      <label>Skills (comma separated)</label><input type="text" name="skills" value="{{ (b.skills or [])|join(', ') }}">
+      <label class="check"><input type="checkbox" name="published" value="1" {{ "checked" if c.published }}> Show on the portfolio page</label>
+      <div class="actions"><button class="btn small">Save</button></div>
+    </form>
+    <div class="tools"><details><summary>Built from {{ (c.source_ids or [])|length }} entries</summary><div class="srcs">{% for i in c.source_ids or [] %}<div><code>{{ i }}</code><br>{{ idx.get(i, "(not in career bank)") }}</div>{% endfor %}</div></details></div>
+    <form method="post" action="/portfolio/case/{{ c.id }}/delete" data-confirm="Delete this case study?"><button class="link">Delete</button></form>
+  </details>
+</div>
+{% else %}<div class="empty">None yet.</div>{% endfor %}
+
+<details class="card" {{ "open" if not cases }}>
+  <summary><b>Write a case study</b></summary>
+  <form method="post" action="/portfolio/case">
+    <p class="sub">Tick the career-bank entries that make up one story (a system migration and the training that followed it, say).</p>
+    <div class="picklist">{% for e in entries %}<label class="check"><input type="checkbox" name="ids" value="{{ e.id }}"> <span><small class="dim">{{ e.job }}</small><br>{{ e.text }}</span></label>{% endfor %}</div>
+    <label>Angle (optional)</label><input type="text" name="angle" placeholder="Show how I evaluate an integration's security">
+    <div class="actions"><button class="btn small">Write it</button></div>
+  </form>
+</details>
+
+</section>
+<section class="pane" data-pane="demo">
+<div class="card">
+  {% for key, text in checklist %}<label class="check"><input type="checkbox" data-tick="{{ key }}" {{ "checked" if ticks.get(key) }}> {{ text }}</label>{% endfor %}
+  {% if pf.demo_url %}<p class="sub">Demo linked: <a href="{{ pf.demo_url }}" target="_blank" rel="noopener">{{ pf.demo_url }}</a></p>{% endif %}
+</div>
+</section>
+</div>
+{% endblock %}

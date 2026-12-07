@@ -1,0 +1,81 @@
+{% extends "setup_base.html" %}
+{% block step %}
+<h1>Bring in your history</h1>
+<p class="sub">Give {{ app_name() }} what you already have: your LinkedIn profile, any resumes, any cover letters. {{ label if connected else "The AI you connect" }} merges them into one list of facts, and at the next step you correct it. More documents make better drafts; one is enough to start.</p>
+{% if not connected %}<div class="alert warn">No AI is connected yet, so only a LinkedIn data export (.zip) can be read right now. <a href="/setup/ai">Connect one</a> to read PDFs, resumes and letters.</div>{% endif %}
+{% for n in notes %}<div class="alert warn">{{ n }}</div>{% endfor %}
+
+<div id="read-state" data-state="{{ state.state if state else '' }}" {% if not (state and state.state == "running") %}hidden{% endif %} class="card wiz-busy" role="status">
+  <span class="wiz-spin" aria-hidden="true"></span><span>Reading your documents. This usually takes under a minute; the page moves on by itself.</span>
+</div>
+{% if state and state.state == "failed" %}<div class="alert bad">Reading did not finish: {{ state.error }}</div>{% endif %}
+
+<h2>1. Your LinkedIn profile</h2>
+<div class="card">
+  <p class="sub" style="margin-top:0">LinkedIn does not let other programs read profiles, so {{ app_name() }} never visits it. You save your own profile from LinkedIn and hand the file over. It takes about a minute.</p>
+  <ol class="wiz-list">
+    <li>{% if linkedin %}<a href="{{ linkedin }}" target="_blank" rel="noopener noreferrer">Open your profile</a> ({{ linkedin.replace("https://www.", "") }}).{% else %}Open your LinkedIn profile. (You gave no address at step 1; <a href="/setup/you">add it</a> for a direct link.){% endif %}</li>
+    <li>Under your name, press <b>Resources</b> (or <b>More</b>), then <b>Save to PDF</b>.</li>
+    <li>Upload the PDF here.</li>
+  </ol>
+  <form method="post" action="/setup/history/upload" enctype="multipart/form-data" class="wiz-upload">
+    <input type="hidden" name="kind" value="linkedin">
+    <input type="file" name="files" accept=".pdf,.zip,application/pdf,application/zip" multiple required aria-label="LinkedIn profile PDF or data export">
+    <button class="btn small" type="submit">Add</button>
+  </form>
+  <details style="margin-top:.7rem"><summary>For a fuller import: LinkedIn's data export</summary>
+    <p class="sub small">LinkedIn can send you everything on your profile as a .zip file, which {{ app_name() }} reads exactly, with no AI. On LinkedIn: <b>Me → Settings &amp; Privacy → Data privacy → Get a copy of your data</b>, choose the smaller export (it needs Profile, Positions, Education and Skills), and request it. LinkedIn emails a download link, usually within minutes, sometimes within a day. Upload the .zip with the same Add button above, now or whenever it arrives; anything new is merged in.</p>
+  </details>
+  {% if export %}<div class="wiz-have">✓ LinkedIn data export read: {{ export.positions|length }} positions, {{ export.education|length }} schools, {{ export.skills|length }} skills.
+    <form method="post" action="/setup/history/remove" style="display:inline"><input type="hidden" name="export" value="1"><button class="btn small ghost" type="submit">Remove</button></form></div>{% endif %}
+</div>
+
+<h2>2. Resumes</h2>
+<div class="card">
+  <p class="sub" style="margin-top:0">Every version you have. Different versions tailored for different jobs are useful: each one may hold facts the others left out.</p>
+  <form method="post" action="/setup/history/upload" enctype="multipart/form-data" class="wiz-upload">
+    <input type="hidden" name="kind" value="resume">
+    <input type="file" name="files" accept=".pdf,.docx,.txt,.md,.rtf" multiple required aria-label="Resume files">
+    <button class="btn small" type="submit">Add</button>
+  </form>
+</div>
+
+<h2>3. Cover letters <span class="sub small">optional</span></h2>
+<div class="card">
+  <p class="sub" style="margin-top:0">Letters you wrote yourself show how you write, so drafts sound like you.</p>
+  <form method="post" action="/setup/history/upload" enctype="multipart/form-data" class="wiz-upload">
+    <input type="hidden" name="kind" value="letter">
+    <input type="file" name="files" accept=".pdf,.docx,.txt,.md,.rtf" multiple required aria-label="Cover letter files">
+    <button class="btn small" type="submit">Add</button>
+  </form>
+</div>
+
+<details class="card"><summary><b>Or paste text</b></summary>
+  <form method="post" action="/setup/history/paste">
+    <label for="pkind">What is it?</label>
+    <select id="pkind" name="kind"><option value="linkedin">My LinkedIn profile (copied from the page)</option><option value="resume">A resume</option><option value="letter">A cover letter</option><option value="pasted">Something else about my work</option></select>
+    <label for="ptext">Text</label>
+    <textarea id="ptext" name="text" rows="8" required></textarea>
+    <div class="actions"><button class="btn small" type="submit">Add</button></div>
+  </form>
+</details>
+
+<h2>Added so far</h2>
+{% if sources or export %}
+<div class="card">
+  {% if export %}<div class="wiz-row"><div><b>LinkedIn data export</b><div class="sub small">{{ export.positions|length }} positions</div></div></div>{% endif %}
+  {% for s in sources %}
+  <div class="wiz-row"><div><b>{{ s.name }}</b><div class="sub small">{{ {"linkedin": "LinkedIn profile", "resume": "Resume", "letter": "Cover letter", "pasted": "Pasted text"}[s.kind] }} · about {{ (s.chars / 5)|int }} words</div></div>
+    <form method="post" action="/setup/history/remove"><input type="hidden" name="index" value="{{ loop.index0 }}"><button class="btn small ghost" type="submit" aria-label="Remove {{ s.name }}">Remove</button></form></div>
+  {% endfor %}
+</div>
+<form method="post" action="/setup/history/read" class="actions">
+  <button class="btn" type="submit" {{ "disabled" if state and state.state == "running" }}>{% if connected %}Read these with {{ label }}{% else %}Read the LinkedIn export{% endif %}</button>
+  {% if draft or has_bank %}<a class="btn ghost" href="/setup/review">Skip to checking the facts</a>{% endif %}
+  <small>{% if has_bank %}New facts are added to the career bank you already have; nothing is removed.{% else %}Nothing is saved until you have checked it at the next step.{% endif %}</small>
+</form>
+{% else %}
+<p class="muted-empty">Nothing yet. Add at least one document above.</p>
+{% if has_bank %}<div class="actions"><a class="btn ghost" href="/setup/review">Go to your career bank</a></div>{% endif %}
+{% endif %}
+{% endblock %}

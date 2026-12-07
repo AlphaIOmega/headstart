@@ -1,0 +1,168 @@
+{% extends "base.html" %}
+{% import "_company.html" as co %}
+{% import "_icons.html" as ic %}
+{% import "_equity.html" as eqm %}
+{% block title %}{{ c.company }} · {{ app_name() }}{% endblock %}
+{% block main_class %}wide{% endblock %}
+{% block content %}
+<div class="phead">{{ ic.tile("companies") }}<div class="ptext"><h1>{{ c.company }}</h1><p class="sub"><a href="/companies">Companies</a> · {{ c.domain or "domain unknown" }} · {{ c.sector }}</p></div></div>
+{% if state and state.state == "running" %}<div class="card"><p>Looking it up… this page refreshes on its own.</p><meta http-equiv="refresh" content="8"></div>
+{% elif state and state.state == "failed" %}<div class="alert bad">Last lookup failed: {{ state.error }}</div>{% endif %}
+<div class="actions">
+  <form method="post" action="/company/{{ c.key|urlencode }}/refresh"><button class="btn small">Look it up again</button></form>
+  <small>DNS {{ (c.updated.dns|clock ~ " ago") if c.updated.dns else "never" }} · news {{ (c.updated.news|clock ~ " ago") if c.updated.news else "never" }} · AI recall {{ (c.updated.recall|clock ~ " ago") if c.updated.recall else "never" }}</small>
+</div>
+
+<div class="tabset" id="company">
+  <nav class="seg" aria-label="Company">
+    {% if features().equity %}<button data-tab="equity">{{ ic.i("pay", 17) }}Equity{% if eq.stage in ("late", "ipo_filed") %}<span class="badge hot">!</span>{% endif %}</button>{% endif %}
+    <button data-tab="tools">{{ ic.i("companies", 17) }}{{ "Staff and pace" if features().tools else "Hiring pace" }}</button>
+    <button data-tab="what">{{ ic.i("spark", 17) }}What it is</button>
+    <button data-tab="news">{{ ic.i("bell", 17) }}News{% set flagged = c.news|selectattr("flags")|list %}{% if flagged %}<span class="badge hot">{{ flagged|length }}</span>{% endif %}</button>
+    <button data-tab="glassdoor">{{ ic.i("chat", 17) }}Glassdoor</button>
+    <button data-tab="roles">{{ ic.i("pipeline", 17) }}Roles<span class="badge">{{ jobs|length }}</span></button>
+  </nav>
+{% if features().equity %}<section class="pane" data-pane="equity" id="equity">
+  {% if eqstate and eqstate.state == "running" %}<div class="card"><p style="margin:0">Checking… this page refreshes on its own.</p><meta http-equiv="refresh" content="8"></div>
+  {% elif eqstate and eqstate.state == "failed" %}<div class="alert bad">Last check failed: {{ eqstate.error }}</div>{% endif %}
+  <div class="grid2">
+    <div class="card">
+      <div class="cardhead">{{ ic.tile("pay", 20) }}<h3>{{ eq.stage_text }}{% if eq.ticker %} · {{ eq.ticker }}{% endif %}</h3></div>
+      {% if eq.why %}<p style="margin:.2rem 0 .4rem">{{ eq.why[0]|upper }}{{ eq.why[1:] }}.</p>{% endif %}
+      {% if eq.liquidity_5y %}<p class="sub">Share of companies at this stage assumed to reach an IPO or sale within 5 years: <b>{{ (eq.liquidity_5y[0] * 100)|round|int }}–{{ (eq.liquidity_5y[1] * 100)|round|int }}%</b> <small>(your planning assumption in config/equity.yaml, not a forecast for this company)</small></p>{% endif %}
+      {% for n in eq.notes %}<p class="sub" style="margin:.35rem 0">{{ n }}</p>{% endfor %}
+      <h3>Evidence</h3>
+      <ul class="plain">{% for e in eq.evidence %}<li>{% if e.link %}<a href="{{ e.link }}" target="_blank" rel="noopener">{{ e.text }}</a>{% else %}{{ e.text }}{% endif %} <small class="src {{ e.source }}">{{ {"sec": "SEC filings", "pasted": "you pasted", "ai": "AI recall, unverified", "news": "news", "history": "Headstart's history"}.get(e.source, e.source) }}</small></li>{% else %}<li class="dim">Nothing yet. Check it below.</li>{% endfor %}</ul>
+      {% if eq.sec and eq.sec.form_d %}<p class="sub">Private fundraising notices (Form D): {{ eq.sec.form_d|join(", ") }}</p>{% endif %}
+      <div class="actions"><form method="post" action="/company/{{ c.key|urlencode }}/equity/refresh"><button class="btn small">Check again</button></form>
+        <small>SEC filings {{ (eq.updated.sec|clock ~ " ago") if eq.updated.sec else "not checked" }} · funding {{ (eq.updated.funding|clock ~ " ago") if eq.updated.funding else "not checked" }}</small></div>
+    </div>
+    <div>
+    {% if eq.stage in ("public", "recent_ipo") or eq.ticker %}
+    <div class="card">
+      <h3>The stock{% if eq.market.ticker %} · {{ eq.market.ticker }}{% endif %}</h3>
+      {% set mk = eq.market %}
+      {% if mk and mk.last %}
+      <div class="kpis" style="margin:.3rem 0 .6rem">
+        <div class="kpi"><span class="kv2">${{ mk.last }}</span><span class="kl">{{ "you entered" if mk.manual else "last close" }} {{ mk.last_date }}</span></div>
+        {% if mk.get("volatility") %}<div class="kpi"><span class="kv2">{{ (mk.volatility * 100)|round|int }}%</span><span class="kl">yearly swings</span></div>{% endif %}
+        {% set cg = mk.get("cagr_5y") if mk.get("cagr_5y") is not none else mk.get("cagr_3y") %}
+        {% if cg is not none %}<div class="kpi"><span class="kv2">{{ (cg * 100)|round|int }}%</span><span class="kl">a year over {{ "5" if mk.get("cagr_5y") is not none else "3" }} years</span></div>{% endif %}
+        {% if mk.get("max_drawdown") is not none %}<div class="kpi"><span class="kv2">{{ (mk.max_drawdown * 100)|round|int }}%</span><span class="kl">worst fall from a high</span></div>{% endif %}
+      </div>
+      {% if mk.get("spark") %}{% set lo = mk.spark|min %}{% set hi = mk.spark|max %}<svg class="spark" viewBox="0 0 {{ mk.spark|length }} 40" preserveAspectRatio="none"><polyline points="{% for v in mk.spark %}{{ loop.index0 }},{{ 38 - (v - lo) / ((hi - lo) or 1) * 36 }} {% endfor %}"/></svg><p class="sub small">Last 3 years.</p>{% endif %}
+      {% endif %}
+      {% set f = eq.fundamentals %}
+      {% if f and f.revenue %}<p class="sub">Revenue {{ eqm.money(f.revenue[-1][1]) }} last year{% if f.revenue_growth is not none %}, {{ "%+.0f"|format(f.revenue_growth * 100) }}%{% endif %}{% if f.sbc_pct is not none %} · stock pay {{ (f.sbc_pct * 100)|round|int }}% of revenue{% endif %}{% if f.dilution_per_year is not none %} · shares {{ "%+.1f"|format(f.dilution_per_year * 100) }}% a year{% endif %} <small class="dim">(10-K)</small></p>{% endif %}
+      <form method="post" action="/company/{{ c.key|urlencode }}/equity/market" class="inline">
+        <input type="text" name="ticker" value="{{ eq.market.ticker or eq.ticker }}" placeholder="Ticker" style="width:6rem">
+        <input type="text" name="price" placeholder="Price today" style="width:8rem" inputmode="decimal">
+        <button class="btn small ghost">Save</button>
+      </form>
+      {% if not av %}<p class="sub small">Price history loads automatically with a free Alpha Vantage key (alphavantage.co) set as equity.alphavantage_key in config.yaml. Until then, type today's price.</p>{% endif %}
+    </div>
+    {% endif %}
+    <div class="card">
+      <h3>Funding</h3>
+      {% set fd = eq.funding %}
+      {% if fd and fd.last_round and fd.last_round.series %}
+      <p style="margin:.2rem 0">{{ fd.last_round.series }}{% if fd.last_round.date %}, {{ fd.last_round.date }}{% endif %}{% if fd.last_round.amount_usd %}: {{ eqm.money(fd.last_round.amount_usd) }} raised{% endif %}{% if fd.last_round.post_money_usd %} at a {{ eqm.money(fd.last_round.post_money_usd) }} valuation{% endif %}.</p>
+      {% if fd.total_raised_usd %}<p class="sub" style="margin:.2rem 0">{{ eqm.money(fd.total_raised_usd) }} raised in total{% if fd.investors %} from {{ fd.investors[:4]|join(", ") }}{% endif %}.</p>{% endif %}
+      <p class="sub small">{{ "From what you pasted." if fd.source == "pasted" else "AI recall, " ~ fd.confidence ~ " confidence, unverified." }}</p>
+      {% else %}<p class="sub">No funding details yet.</p>{% endif %}
+      <details><summary class="sub">Paste funding details</summary>
+        <form method="post" action="/company/{{ c.key|urlencode }}/equity/paste">
+          <textarea name="text" placeholder="Copy the funding section from Crunchbase or PitchBook, or a press release about a funding round, and paste it here."></textarea>
+          <div class="actions"><button class="btn small">Read it</button><small>Pasted facts outrank the AI's memory.</small></div>
+        </form></details>
+    </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="cardhead">{{ ic.tile("insights", 20) }}<h3>A grant here: the range under your assumptions</h3></div>
+    {{ eqm.calcform("/company/" ~ (c.key|urlencode), params, eq) }}
+    {% if calc %}{{ eqm.results(calc, assume) }}{% elif params.grant_value or params.shares %}<p class="sub">Add today's price per share to see the range.</p>{% endif %}
+  </div>
+  <p class="sub small">Ranges, not predictions, and not financial advice: Headstart is not a licensed advisor. Past prices do not predict future ones, and most private companies never reach a big exit. Check grant terms and taxes with a professional before deciding on an offer because of equity.</p>
+</section>{% endif %}
+
+<section class="pane" data-pane="tools"><div class="grid2">
+  <div class="card" {{ "hidden" if not features().tools }}>
+    <h3 style="margin-top:0">What their staff use</h3>
+    {{ co.tools(c) }}
+    <details><summary class="sub">All evidence</summary>
+      <ul class="plain">{% for cat in cats %}{% for s in c.tools[cat].all %}<li><b>{{ CAT_TEXT[cat] }}: {{ s.value }}</b> <small>{{ SOURCE_TEXT[s.source] }}, {{ s.strength }}</small><br><small class="dim">{{ s.evidence }}</small></li>{% endfor %}{% endfor %}</ul>
+    </details>
+    <details><summary class="sub">I know this already</summary>
+      <form method="post" action="/company/{{ c.key|urlencode }}/fact">
+        <label>What</label><select name="category">{% for cat in cats %}<option value="{{ cat }}">{{ CAT_TEXT[cat] }}</option>{% endfor %}</select>
+        <label>Is (blank removes what you entered)</label><input type="text" name="value" placeholder="Mac, Slack, Google Chat, Zoom…">
+        <label>How you know</label><input type="text" name="note" placeholder="A friend works there; it was in the interview">
+        <div class="actions"><button class="btn small">Save</button></div>
+      </form>
+    </details>
+    {% if c.dns_error %}<p class="sub" style="color:var(--bad)">DNS lookup failed: {{ c.dns_error }}</p>{% endif %}
+    <details><summary class="sub">{{ "Change" if c.domain else "Set" }} the company's web domain</summary>
+      <form method="post" action="/company/{{ c.key|urlencode }}/domain" class="inline" style="margin-top:.4rem"><input type="text" name="domain" value="{{ c.domain }}" placeholder="example.com" style="flex:1"><button class="btn small ghost">Save</button></form>
+    </details>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">Hiring pace <small>(Headstart's own history)</small></h3>
+    <p class="sub" style="margin:0">{{ c.velocity.se_roles }} matching postings out of {{ c.velocity.postings_seen }} seen{% if c.velocity.first_seen %} since {{ c.velocity.first_seen[:10] }}{% endif %}{% if c.velocity.reposts %}, {{ c.velocity.reposts }} reposted{% endif %}{% if c.velocity.median_days_open %}; postings stay up a median {{ c.velocity.median_days_open }} days{% endif %}.</p>
+    {% if c.velocity.by_quarter %}<p class="sub">{% for q, n in c.velocity.by_quarter.items() %}{{ q }}: {{ n }}{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+  </div>
+</div></section>
+<section class="pane" data-pane="what">
+  {% set r = c.recall %}
+  {% if r %}
+  <div class="card">
+    <h3 style="margin-top:0">What it is <small>· AI recall, unverified, may be out of date</small></h3>
+    {% if r.product and r.product != "unknown" %}<p>{{ r.product }}</p>{% endif %}
+    {% if r.customers and r.customers != "unknown" %}<p class="sub">Customers: {{ r.customers }}</p>{% endif %}
+    {% if r.integrations %}<div class="chips">{% for i in r.integrations %}<span class="chip {{ 'have' if i.status == 'yes' else '' }}">{{ i.name }}: {{ i.status }}</span>{% endfor %}</div>{% endif %}
+    {% if r.notes %}<p class="sub" style="margin-top:.5rem">{{ r.notes }}</p>{% endif %}
+  </div>
+  {% endif %}
+
+  {% if not r %}<div class="card"><p class="sub" style="margin:0">No AI lookup yet. Use "Look it up again" above.</p></div>{% endif %}
+</section>
+<section class="pane" data-pane="news">
+  <div class="card">
+    <h3 style="margin-top:0">News, last 60 days</h3>
+    <ul class="plain">{% for n in c.news %}<li>{% for f in n.flags %}<span class="chip gap">{{ f }}</span> {% endfor %}<a href="{{ n.link }}" target="_blank" rel="noopener">{{ n.title }}</a> <small class="dim">{{ n.published[:16] }}</small></li>{% else %}<li class="dim">Nothing found.</li>{% endfor %}</ul>
+  </div>
+
+</section>
+<section class="pane" data-pane="glassdoor">
+  <div class="card" id="glassdoor">
+    <h3 style="margin-top:0">Glassdoor</h3>
+    {% set g = c.glassdoor %}
+    {% if g %}
+      <div class="stats" style="margin:0 0 .5rem">
+        {% if g.overall_rating %}<span><b>{{ g.overall_rating }}</b>overall</span>{% endif %}
+        {% if g.recommend_pct is not none %}<span><b>{{ g.recommend_pct }}%</b>recommend</span>{% endif %}
+        {% if g.ceo_approval_pct is not none %}<span><b>{{ g.ceo_approval_pct }}%</b>approve of CEO</span>{% endif %}
+        {% if g.review_count %}<span><b>{{ g.review_count }}</b>reviews</span>{% endif %}
+        {% if g.interview_difficulty %}<span><b>{{ g.interview_difficulty }}</b>interview difficulty</span>{% endif %}
+      </div>
+      {% if g.salaries %}<div class="scroll"><table><tr><th>Title</th><th class="num">Base</th><th class="num">Total</th><th class="num">Reports</th></tr>
+        {% for s in g.salaries %}<tr><td>{{ s.title }}</td><td class="num">{{ s.base_low|money }}{% if s.base_high %}–{{ s.base_high|money }}{% endif %}</td><td class="num">{% if s.total_low %}{{ s.total_low|money }}–{{ s.total_high|money }}{% endif %}</td><td class="num">{{ s.count or "" }}</td></tr>{% endfor %}</table></div>{% endif %}
+      {% if g.pros %}<p class="sub"><b>Pros:</b> {{ g.pros|join("; ") }}</p>{% endif %}
+      {% if g.cons %}<p class="sub"><b>Cons:</b> {{ g.cons|join("; ") }}</p>{% endif %}
+      {% if g.interview_questions %}<details><summary class="sub">{{ g.interview_questions|length }} reported interview questions</summary><ul>{% for q in g.interview_questions %}<li>{{ q }}</li>{% endfor %}</ul></details>{% endif %}
+      <p class="sub">Pasted {{ g.pasted_at|clock }} ago{% if g.as_of %}, page dated {{ g.as_of }}{% endif %}. <form method="post" action="/company/{{ c.key|urlencode }}/glassdoor/clear" style="display:inline"><button class="link">Clear</button></form></p>
+    {% endif %}
+    <form method="post" action="/company/{{ c.key|urlencode }}/glassdoor">
+      <label>Paste a Glassdoor page{% if g %} to add more{% endif %}</label>
+      <textarea name="text" placeholder="On glassdoor.com, open the company's Overview, Salaries (search for your job title), Reviews or Interviews page, select all, copy, and paste here."></textarea>
+      <div class="actions"><button class="btn small">Read it</button><small>Headstart does not scrape Glassdoor (its terms forbid it and it blocks bots), so you copy the page and it reads the text. About 15 seconds.</small></div>
+    </form>
+  </div>
+
+</section>
+<section class="pane" data-pane="roles">
+  <div class="board">{% for j in jobs %}<a class="row" href="/job/{{ j.id }}"><span class="fit">{{ j.fit_score or "" }}</span><span><span class="title">{{ j.title }}</span><span class="sub">{{ j.status|replace("_", " ") }} · {{ j.location or "" }}</span></span><span></span></a>{% endfor %}</div>
+</section>
+</div>
+{% endblock %}

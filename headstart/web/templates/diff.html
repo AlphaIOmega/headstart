@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Changes · {{ job.title }}{% endblock %}
+{% block content %}
+<p class="sub" style="margin-top:.5rem"><a href="/job/{{ job.id }}">← {{ job.title }} · {{ job.company }}</a></p>
+<h1>Version {{ a }} → {{ b }}</h1>
+<form class="inline" method="get">
+  <select name="a" style="width:auto">{% for v in versions %}<option {{ "selected" if v == a }}>{{ v }}</option>{% endfor %}</select> to
+  <select name="b" style="width:auto">{% for v in versions %}<option {{ "selected" if v == b }}>{{ v }}</option>{% endfor %}</select>
+  <button class="btn small ghost">Compare</button>
+</form>
+<div class="doc diff">{% for l in lines %}<div class="{{ l.op }}">{{ {"add": "+ ", "del": "− ", "same": "  "}[l.op] }}{{ l.text }}</div>{% endfor %}</div>
+{% endblock %}

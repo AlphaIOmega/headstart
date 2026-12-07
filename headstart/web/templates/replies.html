@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Replies · {{ app_name() }}{% endblock %}
+{% import "_icons.html" as ic %}
+{% block main_class %}wide{% endblock %}
+{% block content %}
+<div class="phead">{{ ic.tile("replies") }}<div class="ptext"><h1>Replies</h1></div></div>
+<p class="sub">Reply Radar reads your mailbox (never sends, never marks anything read) and matches replies to your applications. Nothing changes until you confirm it.</p>
+
+<div class="card">
+  {% if radar_cfg.enabled %}
+    <p style="margin:0">Watching <b>{{ radar_cfg.imap.user }}</b> every {{ radar_cfg.poll_minutes }} minutes.
+    {% if last %}Last check {{ last.at|clock }} ago{% if last.error %}: <span style="color:var(--bad)">{{ last.error }}</span>{% else %}, {{ last.fetched }} emails looked at, {{ last.stored }} about your applications{% endif %}.{% endif %}</p>
+    <form method="post" action="/replies/poll" class="actions"><button class="btn small ghost">Check now</button></form>
+  {% else %}
+    <p style="margin:0"><b>Reply Radar is off.</b> To turn it on, add this to <code>config/config.yaml</code>, using a Gmail <i>app password</i> (Google Account → Security → App passwords), never your real password:</p>
+    <pre class="code">radar:
+  enabled: true
+  imap:
+    user: you@gmail.com
+    password: "the 16-letter app password"</pre>
+    <p class="sub" style="margin:0">Then restart Headstart. Until then, paste replies below.</p>
+  {% endif %}
+</div>
+
+<div class="tabset" id="replies">
+  <nav class="seg" aria-label="Replies"><button data-tab="confirm">{{ ic.i("bell", 17) }}To confirm</button><button data-tab="paste">{{ ic.i("replies", 17) }}Paste one</button>{% if recent %}<button data-tab="history">{{ ic.i("history", 17) }}Handled</button>{% endif %}</nav>
+<section class="pane" data-pane="confirm">
+{% for r in pending %}
+<div class="card">
+  <div class="sub">{{ r.received_at[:10] }} · {{ r.sender }} · {{ "AI" if r.method == "ai" else "rules" }}, {{ (r.confidence * 100)|round|int }}% sure</div>
+  <p style="margin:.3rem 0"><b>{{ r.company }}</b> · {{ r.title }}: looks like <b>{{ r.kind_text }}</b></p>
+  <p class="sub" style="margin:.2rem 0"><i>{{ r.subject }}</i></p>
+  {% if r.snippet %}<details><summary class="sub">Show the email</summary><div class="posting" style="margin-top:.4rem">{{ r.snippet }}</div></details>{% endif %}
+  <div class="actions">
+    <form method="post" action="/replies/{{ r.id }}/confirm" class="inline">
+      <select name="outcome" style="width:auto">
+        {% for o in outcomes %}<option value="{{ o }}" {{ "selected" if o == r.proposed_outcome }}>{{ o|replace("_", " ")|capitalize }}</option>{% endfor %}
+      </select>
+      <button class="btn small">Confirm</button>
+    </form>
+    <form method="post" action="/replies/{{ r.id }}/dismiss"><button class="btn small ghost">Not about this application</button></form>
+  </div>
+  {% if apps|length > 1 %}
+  <details><summary class="sub">Wrong application?</summary>
+    <form method="post" action="/replies/{{ r.id }}/reassign" class="inline" style="margin-top:.4rem">
+      <select name="job_id" style="width:auto;flex:1">{% for a in apps %}<option value="{{ a.id }}" {{ "selected" if a.id == r.job_id }}>{{ a.company }} · {{ a.title }}</option>{% endfor %}</select>
+      <button class="btn small ghost">Move</button>
+    </form></details>
+  {% endif %}
+</div>
+{% else %}
+<div class="empty">Nothing to confirm.</div>
+{% endfor %}
+
+</section>
+<section class="pane" data-pane="paste">
+<form method="post" action="/replies/paste" class="card">
+  <label for="t">Paste the whole email, ideally with its From and Subject lines</label>
+  <textarea id="t" name="text" required placeholder="From: Talent Team &lt;jobs@example.com&gt;&#10;Subject: Your application&#10;&#10;Hi Pat, thanks for…"></textarea>
+  <div class="actions"><button class="btn small">Read it</button></div>
+</form>
+
+</section>
+<section class="pane" data-pane="history">
+{% if recent %}
+<table>
+  <tr><th>When</th><th>Application</th><th>What it was</th><th>You said</th></tr>
+  {% for r in recent %}
+  <tr><td class="dim">{{ r.received_at[:10] }}</td><td>{% if r.job_id %}<a href="/job/{{ r.job_id }}">{{ r.company }}</a>{% endif %}</td>
+      <td>{{ kinds.get(r.kind, r.kind) }}</td><td class="dim">{{ r.status }}{% if r.status == "confirmed" %}: {{ (r.proposed_outcome or "")|replace("_", " ") }}{% endif %}</td></tr>
+  {% endfor %}
+</table>
+{% endif %}
+</section>
+</div>
+{% endblock %}

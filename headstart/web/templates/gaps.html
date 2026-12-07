@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Gaps · {{ app_name() }}{% endblock %}
+{% import "_icons.html" as ic %}
+{% block content %}
+<div class="phead">{{ ic.tile("gaps") }}<div class="ptext"><h1>Gaps</h1></div></div>
+<p class="sub">What postings ask for that your career bank does not show. If you can speak to one, tell it in your own words and the AI asks follow-ups and tightens it into a bank line. It only uses what you say. Drawn from roles still in play; job titles and locations are left out, since no story closes those.</p>
+
+<div id="gapdeck" class="gapdeck" data-total="{{ cards|length }}">
+  <div class="gaphead">
+    <span id="gap-progress" class="sub"></span>
+    <span class="sub gapkeys">← can't · → can · ↓ later</span>
+  </div>
+  <div id="gap-stack" class="gapstack" aria-live="polite"></div>
+  <div id="gap-buttons" class="gapbtns">
+    <button type="button" class="gapbtn no" data-act="cant"><span aria-hidden="true">✕</span><span class="long">I can't speak to this</span><span class="short">Can't</span></button>
+    <button type="button" class="gapbtn later" data-act="later">Later</button>
+    <button type="button" class="gapbtn yes" data-act="can"><span aria-hidden="true">✓</span><span class="long">I can speak to this</span><span class="short">I can</span></button>
+  </div>
+  <div id="gap-interview" class="gapint" hidden></div>
+  <div id="gap-toast" class="gaptoast" hidden></div>
+</div>
+
+<h2>Reviewed{% if reviewed %} ({{ reviewed|length }}){% endif %}</h2>
+{% if reviewed %}
+<p class="sub">{{ saved_count }} line{{ "" if saved_count == 1 else "s" }} added to your career bank from here. Future scores and drafts use them; packets already drafted keep their old keyword list until redrafted.</p>
+<ul class="plain gapdone">
+  {% for r in reviewed %}
+  <li>
+    <span class="mark {{ 'met' if r.status == 'answered' else 'missing' }}">{{ "added" if r.status == "answered" else "can't" }}</span>
+    <b>{{ r.term }}</b>{% if r.jobs %} <small>· {{ r.jobs }} role{{ "" if r.jobs == 1 else "s" }}</small>{% endif %}
+    {% if r.saved %}<small> · {{ r.saved|join(", ") }}</small>{% endif %}
+    <form method="post" action="/gaps/reopen" style="display:inline"><input type="hidden" name="term" value="{{ r.term }}"><button class="link" type="submit">Reopen</button></form>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="sub">Nothing yet.</p>
+{% endif %}
+
+<script type="application/json" id="gap-data">{{ {"cards": cards, "exps": exps}|tojson }}</script>
+<script src="/static/gaps.js?{{ static_v }}"></script>
+{% endblock %}

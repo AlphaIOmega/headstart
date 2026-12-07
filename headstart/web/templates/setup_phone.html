@@ -1,0 +1,42 @@
+{% extends "setup_base.html" %}
+{% block step %}
+<h1>Your phone</h1>
+<p class="sub">Being among the first to apply is the point, so {{ app_name() }} pushes to your phone the minute a matching role appears. It uses ntfy, a free notification app. No account is needed.</p>
+<div class="card">
+  <ol class="wiz-list">
+    <li>Install <b>ntfy</b> on your phone (App Store or Google Play).</li>
+    <li>In the app, press <b>+</b> to subscribe to a topic, and type this exactly:<br>
+      <code class="wiz-code" id="topic-text">{{ ntfy.topic }}</code> <button class="btn small ghost" type="button" data-copy="#topic-text">Copy</button></li>
+    <li>Press the button below. A test message should arrive within a few seconds.</li>
+  </ol>
+  <div class="actions"><button class="btn small" type="button" id="push-test">Send a test push</button><small id="push-status" role="status"></small></div>
+  <p class="sub small">The topic name is the only thing protecting your pushes: anyone who knows it can read them, so do not share it. Pushes carry the company, the job title and a link, never your documents.</p>
+</div>
+<form method="post" action="/setup/phone">
+  <h2>Opening {{ app_name() }} from a push</h2>
+  <div class="card">
+    <label for="public_url">The address pushes link to</label>
+    <input id="public_url" name="public_url" type="text" value="{{ public_url }}" autocapitalize="none" spellcheck="false">
+    <p class="sub small" style="margin:.3rem 0 0">On your home Wi-Fi this computer is at <code>{{ lan }}</code>, and that address works from your phone while you are home. To open links when you are out, put this computer and your phone on a private network such as Tailscale and use its address here. Never put {{ app_name() }} on the open internet.</p>
+    <p class="sub small">{% if password_set %}The dashboard asks for a password when opened from another device. It was shown when you installed.{% else %}No dashboard password is set.{% endif %}</p>
+    {% if password_set %}<details><summary class="sub small">Show the dashboard password</summary><p><code class="wiz-code">{{ password }}</code></p></details>{% endif %}
+  </div>
+  <h2>When to stay quiet</h2>
+  <div class="card">
+    <div class="inline">
+      <div style="flex:1;min-width:8rem"><label for="quiet_start">Quiet from</label><input id="quiet_start" name="quiet_start" type="time" value="{{ quiet.start or '23:00' }}"></div>
+      <div style="flex:1;min-width:8rem"><label for="quiet_end">until</label><input id="quiet_end" name="quiet_end" type="time" value="{{ quiet.end or '06:30' }}"></div>
+      <div style="flex:1;min-width:8rem"><label for="digest">Morning summary at</label><input id="digest" name="digest" type="time" value="{{ digest }}"></div>
+    </div>
+    <p class="sub small" style="margin:.3rem 0 0">During quiet hours pushes arrive silently, except a brand-new role with one of your main titles, which still sounds.</p>
+    <label for="tz">Your time zone</label>
+    <input id="tz" name="tz" type="text" value="{{ tz }}" autocapitalize="none" spellcheck="false">
+  </div>
+  <details class="card"><summary><b>Advanced: your own ntfy server or an access token</b></summary>
+    <label for="server">Server</label><input id="server" name="server" type="text" value="{{ ntfy.server }}" autocapitalize="none" spellcheck="false">
+    <label for="topic">Topic</label><input id="topic" name="topic" type="text" value="{{ ntfy.topic }}" autocapitalize="none" spellcheck="false">
+    <label for="token">Access token {% if ntfy.token %}<span class="sub small">(one is saved; leave blank to keep it)</span>{% endif %}</label><input id="token" name="token" type="password" autocomplete="off">
+  </details>
+  <div class="actions"><button class="btn" type="submit">Save and continue</button></div>
+</form>
+{% endblock %}

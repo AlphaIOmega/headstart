@@ -1,0 +1,38 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Apply</title></head>
+<body>
+<form id="application" onsubmit="window.__submitted = true; return false;">
+  <label for="first_name">First Name*</label><input id="first_name" type="text">
+  <label for="last_name">Last Name*</label><input id="last_name" type="text">
+  <label for="preferred_name">Preferred First Name</label><input id="preferred_name" type="text">
+  <label for="email">Email*</label><input id="email" type="text">
+  <label for="phone">Phone*</label><input id="phone" type="tel">
+  <label for="resume">Resume/CV*</label><input id="resume" type="file">
+  <label for="cover_letter">Cover Letter</label><input id="cover_letter" type="file">
+  <label for="question_1">LinkedIn Profile*</label><input id="question_1" type="text">
+  <label for="question_2">Why do you want this role?*</label><textarea id="question_2"></textarea>
+  <label for="question_3">Describe your favourite integration*</label><textarea id="question_3"></textarea>
+  <label for="salary">What are your salary expectations?</label><input id="salary" type="text">
+  <label for="start">When could you start?*</label><input id="start" type="text">
+
+  <label for="auth">Are you legally authorized to work in the United States?*</label>
+  <select id="auth"><option value="">Select…</option><option>Yes</option><option>No</option></select>
+  <label for="ireland">Are you authorized to work in Ireland?*</label>
+  <select id="ireland"><option value="">Select…</option><option>Yes</option><option>No</option></select>
+
+  <fieldset><legend>Will you now or in the future require sponsorship?*</legend>
+    <label><input type="radio" name="sponsor" value="y">Yes</label>
+    <label><input type="radio" name="sponsor" value="n">No</label>
+  </fieldset>
+
+  <label for="gender">Gender</label>
+  <select id="gender"><option value="">Select…</option><option>Male</option><option>Female</option><option>Decline to self-identify</option></select>
+  <fieldset><legend>Veteran status</legend>
+    <label><input type="radio" name="eeo[veteran]" value="1">I am a veteran</label>
+    <label><input type="radio" name="eeo[veteran]" value="0">I am not a veteran</label>
+  </fieldset>
+  <label for="pw">Password</label><input id="pw" type="password" style="display:none">
+
+  <button type="submit" id="submit" onclick="window.__clicked = true">Submit application</button>
+</form>
+</body></html>

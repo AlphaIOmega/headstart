@@ -1,0 +1,275 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% import "_company.html" as co %}
+{% import "_icons.html" as ic %}
+{% import "_ask.html" as ak %}
+{% block title %}{{ job.title }} · {{ job.company }}{% endblock %}
+{% block main_class %}wide{% endblock %}
+{% block content %}
+{% set ts = job.fresh_at or job.posted_at or job.first_seen_at %}
+{% set editable = packet and is_latest and job.status in ("ready", "new", "low_fit", "approved", "filled") %}
+{% set tracking_on = job.status in ("applied", "approved", "filled") %}
+{% set default_tab = "packet" if (packet and job.status in ("ready", "new", "low_fit")) else ("track" if tracking_on else ("packet" if packet else "overview")) %}
+<div data-job="{{ job.id }}" data-working="{{ 1 if working else 0 }}"
+     data-state="{{ job.status }}|{{ job.stage or 'null' }}|{{ packets[0].version if packets else 0 }}|{{ (packets[0].answers or {})|length if packets else 0 }}"></div>
+
+<div class="jobbar">
+  <div><span class="clock {{ ts|age_class }}" data-ts="{{ ts }}">{{ ts|clock }}</span></div>
+  <div>
+    <h1>{{ job.title }}</h1>
+    <div class="sub">{% if card %}<a href="/company/{{ card.key|urlencode }}">{{ job.company }}</a>{% else %}{{ job.company }}{% endif %} · {{ job.location or "location not stated" }}{% if job.comp_max %} · {{ job.comp_min|money }}–{{ job.comp_max|money }}{% elif job.comp %} · {{ job.comp }}{% endif %}</div>
+  </div>
+  <div class="fitbig">{% if job.fit_score is not none %}{{ job.fit_score }}<small>fit</small>{% endif %}</div>
+</div>
+
+<div class="statusline">
+  <span class="pill {{ 'go' if job.status in ('ready', 'approved', 'filled') else ('bad' if job.stage == 'error' else '') }}">
+    {% if job.status == "new" and job.stage %}{{ STAGE_TEXT.get(job.stage, job.stage)|capitalize }}{% if working %}…{% endif %}
+    {% elif job.status == "low_fit" %}Low fit{% if job.skip_reason %}: {{ job.skip_reason }}{% endif %}
+    {% elif job.status in ("skipped", "filtered", "closed") %}{{ job.status|capitalize }}{% if job.skip_reason %}: {{ job.skip_reason }}{% endif %}
+    {% elif job.status == "applied" %}Applied {{ job.applied_at|clock }} ago{% if job.outcome %} · {{ job.outcome|replace("_", " ") }}{% endif %}
+    {% else %}{{ job.status|capitalize }}{% endif %}</span>
+  <span class="pill">{{ ic.i("clock", 15) }}posted {{ ts|clock }} ago</span>
+  {% if job.tier == "adjacent" %}<span class="pill">adjacent role</span>{% endif %}
+  {% if repost %}<a class="pill" href="/job/{{ repost.id }}">reposted</a>{% endif %}
+  {% if packet and packet.variant %}<span class="pill">{{ packet.variant }} variant</span>{% endif %}
+  {% if job.error %}<span class="pill bad">{{ job.error }}</span>{% endif %}
+</div>
+
+<div class="actions">
+  {% if job.url %}<a class="btn ghost" href="{{ job.url }}" target="_blank" rel="noopener">Open posting</a>{% endif %}
+  {% if job.status in ("approved", "filled", "applied") %}<a class="btn" href="/job/{{ job.id }}/apply">Apply kit</a>{% endif %}
+  {% if job.status in ("approved", "filled", "applied") or interviews %}<a class="btn ghost" href="/job/{{ job.id }}/prep">{{ ic.i("interviews", 17) }} Prep{% if interviews %} ({{ interviews|length }}){% endif %}</a>{% endif %}
+  {% if not packet and not working and job.status not in ("applied", "closed") %}
+    <form method="post" action="/job/{{ job.id }}/draft"><button class="btn" type="submit">Draft a packet</button></form>
+  {% endif %}
+  {% if job.stage == "error" or job.status in ("filtered", "skipped", "low_fit") or (job.fit_score is none and not working) %}
+    <form method="post" action="/job/{{ job.id }}/rescore"><button class="btn ghost" type="submit">{{ "Retry" if job.stage == "error" else "Score it again" }}</button></form>
+  {% endif %}
+  {% if job.status in ("new", "ready", "low_fit") %}<button class="btn ghost" type="button" data-toggle="skipform">Skip</button>{% endif %}
+</div>
+<form id="skipform" method="post" action="/job/{{ job.id }}/skip" hidden class="card">
+  <label for="reason">Why skip it? (optional; shapes nothing yet, but it is recorded)</label>
+  <input id="reason" type="text" name="reason" placeholder="too senior, quota-carrying, wrong domain…">
+  <div class="actions"><button class="btn small" type="submit">Skip this role</button></div>
+</form>
+
+<div class="tabset" id="job" data-default="{{ default_tab }}">
+  <nav class="seg" aria-label="This role">
+    <button data-tab="overview">{{ ic.i("spark", 17) }}Overview</button>
+    <button data-tab="packet">{{ ic.i("doc", 17) }}Packet{% if pv and pv.blocking %}<span class="badge hot">{{ pv.blocking }}</span>{% endif %}</button>
+    {% if tracking_on %}<button data-tab="track">{{ ic.i("send", 17) }}Track{% if fu_due or emails|selectattr("status", "equalto", "pending")|list %}<span class="badge hot">!</span>{% endif %}</button>{% endif %}
+    <button data-tab="ask">{{ ic.i("chat", 17) }}Ask{% if chat and chat.thread %}<span class="badge">{{ chat.thread|length }}</span>{% endif %}</button>
+    <button data-tab="posting">{{ ic.i("pin", 17) }}Posting</button>
+    <button data-tab="history">{{ ic.i("history", 17) }}History</button>
+  </nav>
+
+  <section class="pane" data-pane="overview">
+  <div class="grid2">
+  {% if fit %}
+  <div class="card">
+    <div class="score">{{ job.fit_score }}</div>
+    <p class="sub">fit score · hiring at {{ fit.level }} level</p>
+    <p>{{ fit.summary }}</p>
+    {% if fit.angle %}<p class="sub"><b>How to position:</b> {{ fit.angle }}</p>{% endif %}
+    <details class="fold wide-open" style="margin:0">
+      <summary style="margin:.5rem 0 0">Requirements, gaps and reasons to hesitate</summary>
+      {% if fit.must_haves %}
+      <h3>What they require</h3>
+      <ul class="plain">{% for mh in fit.must_haves %}
+        <li><span class="mark {{ mh.verdict }}">{{ mh.verdict }}</span>{{ mh.item }}{% if mh.note %}<br><small>{{ mh.note }}</small>{% endif %}</li>{% endfor %}
+      </ul>
+      {% endif %}
+      {% if fit.red_flags %}<h3>Reasons to hesitate</h3><ul class="plain">{% for r in fit.red_flags %}<li>{{ r }}</li>{% endfor %}</ul>{% endif %}
+      {% if fit.gaps %}<h3>Gaps</h3><ul class="plain">{% for g in fit.gaps %}<li>{{ g }}</li>{% endfor %}</ul>{% endif %}
+      {% if fit.location %}<h3>Location</h3><p class="sub">{{ fit.location.verdict|capitalize }}. {{ fit.location.note }}</p>{% endif %}
+      {% if fit.comp and fit.comp.note %}<h3>Pay</h3><p class="sub">{{ fit.comp.note }}</p>{% endif %}
+    </details>
+  </div>
+  {% elif job.status == "new" %}
+  <div class="card"><p class="sub">Not scored yet.</p></div>
+  {% endif %}
+  {% if card %}
+  <div class="card">
+    <h3 style="margin-top:0"><a href="/company/{{ card.key|urlencode }}">{{ job.company }}</a> <small>· {{ card.sector }}</small></h3>
+    {% if card.recall and card.recall.product and card.recall.product != "unknown" %}<p class="sub" style="margin:.1rem 0 .4rem">{{ card.recall.product }} <small>(AI recall)</small></p>{% endif %}
+    {% if card.integrations %}<p class="sub" style="margin:0 0 .4rem">Integrates with {{ card.integrations|map(attribute="name")|join(", ") }} <small>(AI recall)</small></p>{% endif %}
+    {% if features().tools %}{{ co.tools(card, True) }}{% endif %}
+    {% if card.glassdoor and card.glassdoor.overall_rating %}<p class="sub" style="margin:.4rem 0 0">Glassdoor {{ card.glassdoor.overall_rating }}{% if card.glassdoor.recommend_pct is not none %}, {{ card.glassdoor.recommend_pct }}% recommend{% endif %}</p>{% endif %}
+    {% set flagged = card.news|selectattr("flags")|list %}
+    {% for n in flagged[:2] %}<p class="sub" style="margin:.3rem 0 0"><span class="chip gap">{{ n.flags|join(", ") }}</span> {{ n.title }}</p>{% endfor %}
+    <p class="sub" style="margin:.4rem 0 0"><a href="/company/{{ card.key|urlencode }}">Company card{% if not card.updated.recall %} (look it up){% endif %}</a></p>
+  </div>
+  {% endif %}
+  <div class="card">
+    <h3 style="margin-top:0">Where and pay</h3>
+    <p class="sub" style="margin:0">{{ area.area }}{% if area.office_days == 0 %} · fully remote{% elif area.office_days is not none %} · {{ area.office_days }} office day{{ "s" if area.office_days != 1 }} a week{% if area.office_ok == false %} <span style="color:var(--bad)">(more than the {{ area.office_max }} you would accept there)</span>{% endif %}{% endif %}</p>
+    {% if job.comp_max %}<p class="sub" style="margin:.3rem 0 0">{{ job.comp_min|money }}–{{ job.comp_max|money }} {% if paykind.kind == "ote" %}<b>on-target earnings</b> (base plus commission{% if paykind.split %}, {{ paykind.split }} split{% endif %}){% elif paykind.variable %}base, plus commission or bonus{% else %}base{% endif %}</p>{% endif %}
+    {% if area.adjusted %}<p class="sub" style="margin:.3rem 0 0">≈ {{ area.adjusted.min|money }}–{{ area.adjusted.max|money }} at {{ area.adjusted.home }} prices</p>{% endif %}
+    {% if area.criteria_total is not none %}<p class="sub" style="margin:.3rem 0 0">Your household score for this area: {{ area.criteria_total }} / {{ area.criteria_max }}</p>{% endif %}
+    <p class="sub" style="margin:.3rem 0 0"><a href="/areas">Areas</a> · <a href="/pay">Market pay</a></p>
+  </div>
+  </div>
+  </section>
+
+  <section class="pane" data-pane="packet">
+{% if packet %}
+  {% if packets|length > 1 %}
+  <div class="filters">Version
+    {% for p in packets %}<a href="/job/{{ job.id }}?v={{ p.version }}" class="{{ 'on' if p.id == packet.id }}">{{ p.version }}{% if loop.first %} (latest){% endif %}</a>{% endfor %}
+  </div>
+  {% endif %}
+  {% if packet.feedback %}<p class="sub">Drafted with your notes: “{{ packet.feedback }}”</p>{% endif %}
+  {% if packet.variant or packets|length > 1 %}<p class="sub">{% if packet.variant %}Started from your <b>{{ packet.variant }}</b> variant. {% endif %}{% if packets|length > 1 %}<a href="/job/{{ job.id }}/diff">See what changed between versions</a>{% endif %}</p>{% endif %}
+  {% if not is_latest %}<div class="alert">This is an earlier version, shown read-only.</div>{% endif %}
+
+  {% if is_latest and pv.unchecked %}
+  <form method="post" action="/job/{{ job.id }}/recheck" style="margin-bottom:.5rem"><button class="btn small ghost">Run the fact check again</button></form>
+  {% endif %}
+  {% for f in pv.general_flags + pv.competency_flags %}
+  <div class="item" data-key="{{ f.key }}" style="margin-bottom:.5rem"><div class="flag {{ f.level }}"><span class="why">{{ f.message[0]|upper }}{{ f.message[1:] }}</span>
+    {% if is_latest and f.level == "block" and f.key == "factcheck" %}<span class="do"><button class="link confirm" type="button">I have read every line myself: let this packet through</button></span>{% endif %}
+  </div></div>
+  {% endfor %}
+  <div class="packetgrid">
+  <div>
+  <div class="doc">
+    <h3>Resume</h3>
+    {{ m.item(pv.headline, editable) }}
+    {{ m.item(pv.summary, editable) }}
+    {% if pv.competencies %}<p class="sub" style="margin:.5rem 0 0">{{ pv.competencies|join("  ·  ") }}</p>{% endif %}
+    {% for e in pv.experiences %}
+      <div class="exphead"><span>{{ e.title }}</span><span>{{ e.dates }}</span></div>
+      <div class="expsub">{{ e.employer }}</div>
+      {% for b in e.bullets %}{{ m.item(b, editable, True) }}{% endfor %}
+    {% endfor %}
+    <p class="sub" style="margin:.9rem 0 0">Name, contact details, job titles, dates and education are printed from your career bank.
+      {% if packet.files and packet.files.pages %}Fits {{ packet.files.pages }} page{{ "s" if packet.files.pages != 1 }} at {{ packet.files.font_size }}pt.{% endif %}</p>
+  </div>
+  <div class="doc">
+    <h3>Cover letter <small>· {{ pv.words }} words</small></h3>
+    <p class="sub">Dear {{ job.company }} hiring team,</p>
+    {% for p in pv.letter %}{{ m.item(p, editable) }}{% endfor %}
+  </div>
+  {% if editable %}
+  <div id="regen" hidden class="card">
+    <form method="post" action="/job/{{ job.id }}/regenerate">
+      <label for="notes">What should change?</label>
+      <textarea id="notes" name="notes" placeholder="Lead with the integration work. Shorter letter. Drop the volunteer role."></textarea>
+      <label class="check"><input type="checkbox" name="remember" value="1"> Apply this note to every future draft too</label>
+      <div class="actions"><button class="btn small" type="submit">Draft a new version</button></div>
+    </form>
+  </div>
+  <div class="sticky-actions">
+    <div class="actions" style="margin:0">
+      {% if job.status in ("ready", "new", "low_fit") %}
+      <form method="post" action="/job/{{ job.id }}/approve"><button id="approve" class="btn" type="submit" {{ "disabled" if pv.blocking }}>Approve packet</button></form>
+      {% endif %}
+      <button class="btn ghost" type="button" data-toggle="regen">Regenerate with notes</button>
+      <small id="blocking-note">{% if pv.blocking %}{{ pv.blocking }} flagged line{{ "s" if pv.blocking != 1 }} to settle before approving{% endif %}</small>
+    </div>
+  </div>
+  {% endif %}
+  </div>
+  <aside>
+  <div class="actions">
+    <a class="btn small ghost" href="/job/{{ job.id }}/file/resume_pdf">Resume PDF</a>
+    <a class="btn small ghost" href="/job/{{ job.id }}/file/resume_docx">Resume DOCX</a>
+    <a class="btn small ghost" href="/job/{{ job.id }}/file/letter_pdf">Letter PDF</a>
+    <a class="btn small ghost" href="/job/{{ job.id }}/file/letter_docx">Letter DOCX</a>
+  </div>
+  {% if packet and packet.keywords %}
+  <div class="card">
+    <h3 style="margin-top:0">Posting keywords</h3>
+    {% if packet.keywords.covered %}<p class="sub" style="margin-bottom:.25rem">In your packet</p><div class="chips">{% for k in packet.keywords.covered %}<span class="chip have">{{ k }}</span>{% endfor %}</div>{% endif %}
+    {% if packet.keywords.in_bank_unused %}<p class="sub" style="margin:.6rem 0 .25rem">In your career bank, not used here</p><div class="chips">{% for k in packet.keywords.in_bank_unused %}<span class="chip">{{ k }}</span>{% endfor %}</div>{% endif %}
+    {% if packet.keywords.gaps %}<p class="sub" style="margin:.6rem 0 .25rem">Not in your career bank (real gaps) · <a href="/gaps?focus={{ packet.keywords.gaps[0]|urlencode }}">Address these</a></p><div class="chips">{% for k in packet.keywords.gaps %}<a class="chip gap" href="/gaps?focus={{ k|urlencode }}">{{ k }}</a>{% endfor %}</div>{% endif %}
+  </div>
+  {% endif %}
+  {% if packet and packet.ats %}
+  <details class="card"><summary><b>ATS read-back:</b> {{ packet.ats.passed }} of {{ packet.ats.total }} checks pass</summary>
+    <ul class="plain">{% for c in packet.ats.checks %}<li><span class="mark {{ 'met' if c.ok else 'missing' }}">{{ "ok" if c.ok else "check" }}</span>{{ c.name }}{% if c.detail %} <small class="dim">· {{ c.detail }}</small>{% endif %}</li>{% endfor %}</ul>
+    <p class="sub">What an applicant-tracking system reads from the PDF:</p><div class="posting" style="font-size:.8rem">{{ packet.ats.sample }}…</div>
+  </details>
+  {% endif %}
+  </aside>
+  </div>
+{% elif working %}
+  <div class="card"><p>{{ STAGE_TEXT.get(job.stage, job.stage)|capitalize }}… this page updates on its own.</p></div>
+{% else %}
+  <div class="card"><p class="sub">No packet has been drafted for this role.</p></div>
+{% endif %}
+  </section>
+
+  {% if tracking_on %}
+  <section class="pane" data-pane="track">
+  <div class="grid2">
+{% if job.status == "applied" and not job.outcome %}
+<div class="card" id="followup">
+  <h3 style="margin-top:0">Follow-up</h3>
+  {% if job.follow_up_at %}<p class="sub">{{ "Due now" if fu_due else "Next one due " ~ job.follow_up_at[:10] }}{% if job.follow_ups %} · {{ job.follow_ups }} sent so far{% endif %}.</p>
+  {% else %}<p class="sub">No reminder set.{% if job.follow_ups %} {{ job.follow_ups }} sent.{% endif %}</p>{% endif %}
+  {% if fu %}{% set d = fu.payload %}
+    <div class="kv"><span class="k">Subject</span><span class="v">{{ d.subject }}</span><button class="btn small ghost" type="button" data-copy="">Copy</button></div>
+    <div class="kv"><span class="k">Email</span><span class="v">{{ d.body }}</span><button class="btn small ghost" type="button" data-copy="">Copy</button></div>
+    <div class="kv"><span class="k">LinkedIn note</span><span class="v">{{ d.linkedin_note }}</span><button class="btn small ghost" type="button" data-copy="">Copy</button></div>
+    {% for f in fu.flags or [] %}<div class="flag warn">{{ f[0]|upper }}{{ f[1:] }}</div>{% endfor %}
+    <p class="sub">Drafted {{ fu.created_at|clock }} ago for follow-up {{ d.nth }}. You send it from your own email.</p>
+  {% endif %}
+  <div class="actions">
+    <form method="post" action="/job/{{ job.id }}/followup/draft"><button class="btn small {{ 'ghost' if fu else '' }}">{{ "Draft again" if fu else "Draft a follow-up" }}</button></form>
+    <form method="post" action="/job/{{ job.id }}/followup/sent"><button class="btn small ghost">I sent one</button></form>
+    <form method="post" action="/job/{{ job.id }}/followup/snooze"><button class="btn small ghost">Remind me later</button></form>
+    <form method="post" action="/job/{{ job.id }}/followup/stop" data-confirm="Stop following up and mark it as no response?"><button class="btn small ghost">Give up</button></form>
+  </div>
+</div>
+{% endif %}
+{% if job.status == "applied" %}
+<div class="card">
+  <h3 style="margin-top:0">Tracking{% if job.posting_closed_at %} <small>· the posting was taken down {{ job.posting_closed_at|clock }} ago</small>{% endif %}</h3>
+  <form method="post" action="/job/{{ job.id }}/outcome">
+    <label for="outcome">Outcome</label>
+    <select id="outcome" name="outcome">
+      <option value="none">No reply yet</option>
+      {% for o in OUTCOMES %}<option value="{{ o }}" {{ "selected" if job.outcome == o }}>{{ o|replace("_", " ")|capitalize }}</option>{% endfor %}
+    </select>
+    <label for="fu">Remind me to follow up in (days; “-” to stop)</label>
+    <input id="fu" type="text" name="follow_up_days" inputmode="numeric" placeholder="{{ 'due ' ~ (job.follow_up_at[:10]) if job.follow_up_at else 'no reminder set' }}">
+    <label for="jn">Notes</label>
+    <textarea id="jn" name="notes">{{ job.notes or "" }}</textarea>
+    <div class="actions"><button class="btn small" type="submit">Save</button></div>
+  </form>
+</div>
+{% endif %}
+{% if job.status in ("applied", "approved", "filled") %}
+<details class="card" {{ "open" if job.outcome in ("screen", "interview") and not interviews }}><summary><b>Interviews</b>{% if interviews %} · {{ interviews|length }}{% endif %}</summary>
+  <ul class="plain">{% for i in interviews %}<li><a href="/job/{{ job.id }}/prep#iv{{ i.id }}">{{ KIND_TEXT.get(i.kind, "Interview") }}, {{ i.when }}</a></li>{% endfor %}</ul>
+  {% include "_ivform.html" %}
+</details>
+{% endif %}
+{% if emails %}
+<div class="card">
+  <h3 style="margin-top:0">Replies</h3>
+  <ul class="plain">{% for e in emails %}<li>{{ e.received_at[:10] }} · {{ e.kind|replace("_", " ") }}{% if e.status == "pending" %} · <a href="/replies">confirm</a>{% endif %}<br><small class="dim">{{ e.subject }}</small></li>{% endfor %}</ul>
+</div>
+{% endif %}
+  </div>
+  </section>
+  {% endif %}
+
+  <section class="pane" data-pane="ask" id="ask">
+    {{ ak.panel(chat, job, quick) }}
+  </section>
+
+  <section class="pane" data-pane="posting">
+    <div class="card"><div class="posting">{{ job.description or "No description was returned by the job board." }}</div></div>
+  </section>
+
+  <section class="pane" data-pane="history">
+    <div class="card"><div class="timeline">
+      <div><time>{{ job.first_seen_at[:16]|replace("T", " ") }}</time>first seen{% if job.posted_at %} (board says posted {{ job.posted_at[:10] }}){% endif %} · {{ job.loc_reason }}</div>
+      {% for e in events %}<div><time>{{ e.ts[:16]|replace("T", " ") }}</time>{{ e.kind|replace("status:", "→ ") }}{% if e.detail %} · {{ e.detail }}{% endif %}</div>{% endfor %}
+    </div></div>
+  </section>
+</div>
+{% endblock %}

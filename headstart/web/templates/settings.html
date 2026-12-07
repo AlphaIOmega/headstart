@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Settings · {{ app_name() }}{% endblock %}
+{% import "_icons.html" as ic %}
+{% block content %}
+<div class="phead">{{ ic.tile("settings") }}<div class="ptext"><h1>Settings</h1><p class="sub">How {{ app_name() }} looks, and everything you chose during setup.</p></div></div>
+
+<h2>Setup</h2>
+<div class="card">
+  <p class="sub" style="margin-top:0">Every step of setup can be opened again. Changes take effect straight away.</p>
+  <div class="launch">
+    {% for href, label, sub in [
+      ("/setup/ai", "AI connection", "Connected: " ~ ai_name() ~ ". Switch provider, models or caps"),
+      ("/setup/history", "Your history", "Add a resume or a newer LinkedIn export"),
+      ("/setup/review", "Career bank", "Edit the facts drafts are written from"),
+      ("/setup/target", "What you want", "Titles, places, pay"),
+      ("/setup/answers", "Form answers", "What gets typed into applications"),
+      ("/setup/companies", "Companies", "Suggestions and starter packs"),
+      ("/setup/phone", "Your phone", "Push topic, quiet hours, time zone"),
+      ("/setup/extras", "Extras", "Optional pages, Reply Radar, app name"),
+      ("/setup/finish", "Trial run", "Test the AI connection end to end"),
+    ] %}<a class="lt" href="{{ href }}"><span><span class="lt-t">{{ label }}</span><span class="lt-s" style="display:block">{{ sub }}</span></span></a>{% endfor %}
+  </div>
+</div>
+
+<h2>Appearance</h2>
+<form method="post" action="/settings/ui" class="card" id="themeform">
+  <label for="theme">Theme</label>
+  <select id="theme" name="theme">
+    {% for t in THEMES %}<option value="{{ t.key }}" {{ "selected" if t.key == current.theme }}>{{ t.name }}</option>{% endfor %}
+  </select>
+  <p class="sub" id="themeblurb" style="margin:.5rem 0 0">{{ THEMES_BY_KEY[current.theme].blurb }}</p>
+  <input type="hidden" name="toggles" value="1">
+  <label class="check"><input type="checkbox" name="art" value="1" {{ "checked" if current.art }}> Background art (shapes, orbs, brush strokes behind the page)</label>
+  <label class="check"><input type="checkbox" name="motion" value="1" {{ "checked" if current.motion }}> Let the background drift as you scroll</label>
+  <div class="actions"><button class="btn small" type="submit">Save</button><small>Changes apply as you pick them. Saved for every device that opens this dashboard.</small></div>
+</form>
+
+<div class="swatches">
+  {% for t in THEMES %}
+  <button type="button" class="swatch {{ 'on' if t.key == current.theme }}" data-theme-pick="{{ t.key }}" aria-label="Use the {{ t.name }} theme">
+    <span class="sw" style="background:{{ t.swatch }}"></span>
+    <span class="swname">{{ t.name }}</span>
+  </button>
+  {% endfor %}
+</div>
+<script>window.HS_THEMES = {{ THEMES|tojson }};</script>
+{% endblock %}

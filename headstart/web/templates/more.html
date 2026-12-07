@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% import "_icons.html" as ic %}
+{% block title %}More · {{ app_name() }}{% endblock %}
+{% block content %}
+<div class="phead"><div class="ptext"><h1>More</h1><p class="sub">Everything around the search, one tap away.</p></div></div>
+{% set f = features() %}
+{% set groups = [
+  ("Ask", [
+    ("/ask", "chat", "Ask " ~ ai_name(), "Questions, advice, anything you need written", 0),
+  ]),
+  ("After you apply", [
+    ("/replies", "replies", "Replies", "Reply Radar reads your mailbox for answers", counts.replies),
+    ("/interviews", "interviews", "Interviews", "Schedule, phone calendar, reminders", counts.interviews),
+    ("/stories", "stories", "Story bank", "STAR stories for any interview", 0),
+    ("/answers", "answers", "Answer library", "Form answers you have used", 0),
+    ("/pay", "pay", "Pay and offers", "Market ranges, offers, negotiation", counts.offers),
+  ]),
+  ("Where and who", [
+    ("/companies", "companies", "Companies", "What they sell" ~ (" and what staff use" if f.tools else ""), 0),
+  ] + ([("/areas", "areas", "Areas", "Your household's criteria and costs", 0)] if f.areas else []) + [
+    ("/sources", "sources", "Sources", "Boards watched, add a role or company", counts.suggestions),
+    ("/careers", "pin", "Careers pages", "Companies with no job board to read", counts.careers),
+  ]),
+  ("Getting stronger", [
+    ("/gaps", "gaps", "Gaps", "What postings want that your bank lacks", 0),
+    ("/learn", "learn", "Learning", "Plans and certifications", 0),
+  ] + ([("/portfolio", "portfolio", "Portfolio", "Case studies and a work sample", 0)] if f.portfolio else []) + [
+  ]),
+  (app_name() ~ " itself", [
+    ("/setup/you", "spark", "Setup", "AI connection, your history, what you want", 0),
+    ("/settings", "settings", "Settings", "Theme, background art, motion", 0),
+    ("/log", "log", "Log", "When boards were searched, and what happened", 0),
+    ("/system", "system", "System", "Backups, security, watchdog", 0),
+    ("/logout", "logout", "Sign out", "End this session on this device", 0),
+  ]),
+] %}
+{% for title, items in groups %}
+<div class="lgroup">{{ title }}</div>
+<div class="launch">
+  {% for href, icon, label, sub, n in items %}
+  <a class="lt" href="{{ href }}">{{ ic.tile(icon) }}<span><span class="lt-t">{{ label }}</span><span class="lt-s" style="display:block">{{ sub }}</span></span>{% if n %}<span class="badge hot">{{ n }}</span>{% endif %}</a>
+  {% endfor %}
+</div>
+{% endfor %}
+{% endblock %}

@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+{% block title %}Careers pages · {{ app_name() }}{% endblock %}
+{% import "_icons.html" as ic %}
+{% block main_class %}wide{% endblock %}
+{% block content %}
+{% macro ago(ts) %}{% set t = ts|clock %}{{ "just now" if t == "now" else t ~ " ago" }}{% endmacro %}
+{% set running = run and run.state == "running" %}
+{% set nok = oks|length + covered|length + (1 if held else 0) %}
+<div class="phead">{{ ic.tile("pin") }}<div class="ptext"><h1>Careers pages</h1><p class="sub">Companies with no job board Headstart could read. It reads their careers page for you where it can; the rest are a quick look from you every {{ look_days }} days.</p></div>
+  <div class="pact"><form method="post" action="/careers/check"><button class="btn small" {{ "disabled" if running }}>{{ ic.i("spark", 16) }} {{ "Checking…" if running else "Look for boards again" }}</button></form></div></div>
+
+{% if running %}<div class="alert warn" role="status" data-poll="/careers/state">Checking careers pages now. This takes a minute or two; the page reloads when it is done.</div>
+{% elif run and run.state == "failed" %}<div class="alert bad">The last check failed: {{ run.error }}</div>{% endif %}
+
+<div class="kpis">
+  <div class="kpi">{{ ic.i("sources", 20) }}<div class="kv2">{{ auto|length }}</div><div class="kl">read automatically</div></div>
+  <div class="kpi">{{ ic.i("pin", 20) }}<div class="kv2">{{ due }}<small class="dim" style="font-size:.9rem"> of {{ yours|length }}</small></div><div class="kl">due for a look from you</div></div>
+  <div class="kpi">{{ ic.i("bell", 20) }}<div class="kv2">{{ nok }}</div><div class="kl">need{{ "s" if nok == 1 }} your OK</div></div>
+  <div class="kpi">{{ ic.i("clock", 20) }}<div class="kv2" style="font-size:1.15rem;line-height:1.5">{% if last_run %}{{ ago(last_run) }}{% else %}not yet{% endif %}</div><div class="kl">last full check · again every {{ recheck_days }} days</div></div>
+</div>
+
+<div class="tabset" id="careers">
+  <nav class="seg" aria-label="Careers pages">
+    <button data-tab="yours">{{ ic.i("pin", 17) }}Your turn{% if due %}<span class="badge hot">{{ due }}</span>{% endif %}</button>
+    {% if nok %}<button data-tab="ok">{{ ic.i("bell", 17) }}Needs your OK<span class="badge hot">{{ nok }}</span></button>{% endif %}
+    <button data-tab="auto">{{ ic.i("sources", 17) }}Read automatically<span class="badge">{{ auto|length }}</span></button>
+  </nav>
+
+  <section class="pane" data-pane="yours">
+    {% if never and yours %}<div class="need">Headstart has not investigated these yet. <b>Look for boards again</b> (top right) checks each one for a board or a readable page.</div>{% endif %}
+    {% if not yours %}<div class="muted-empty">Nothing here. Every company on your list is read automatically.</div>{% endif %}
+    <div class="grid2">
+    {% for c in yours %}{% set ck = c.check %}
+    <div class="card cw {{ 'cw-done' if not c.due }}" data-cw>
+      <div class="split"><h3 style="margin:0">{{ c.name }}</h3>
+        <span class="pill {{ 'bad' if c.due else 'go' }}" data-cw-when>{% if ck.looked_at %}you looked {{ ago(ck.looked_at) }}{% else %}not looked at yet{% endif %}</span></div>
+      <p class="sub" style="margin:.3rem 0 .6rem">
+        {% if ck.kind == "blocked" %}Its site turns automated visitors away ({{ ck.detail }}), so Headstart leaves it alone.
+        {% elif ck.kind == "error" %}{{ ck.detail[:1]|upper }}{{ ck.detail[1:] }}. Until then it is yours to check.
+        {% elif ck.detail %}{{ ck.detail[:1]|upper }}{{ ck.detail[1:] }}.
+        {% else %}Not investigated yet.{% endif %}
+      </p>
+      <div class="actions" style="margin:0">
+        {% if c.open %}<a class="btn small" href="{{ c.open }}" target="_blank" rel="noopener" data-cw-open="{{ c.name }}">Open careers page</a>{% endif %}
+        <a class="btn small ghost" href="{{ c.search }}" target="_blank" rel="noopener" data-cw-open="{{ c.name }}">Search the web</a>
+        <form method="post" action="/careers/looked"><input type="hidden" name="name" value="{{ c.name }}"><button class="btn small ghost">Looked, nothing new</button></form>
+      </div>
+      <details class="cw-more"><summary>Found a role</summary>
+        <form method="post" action="/sources/job">
+          <input type="hidden" name="company" value="{{ c.name }}">
+          <label>Link to the posting</label><input type="url" name="url" placeholder="https://…">
+          <div class="inline"><div style="flex:2;min-width:9rem"><label>Title</label><input type="text" name="title" required></div>
+            <div style="flex:1;min-width:8rem"><label>Location</label><input type="text" name="location"></div></div>
+          <label>Paste the job description</label><textarea name="description"></textarea>
+          <div class="actions"><button class="btn small">Add and score it</button></div>
+        </form></details>
+      <details class="cw-more"><summary>Fix or stop</summary>
+        <form method="post" action="/careers/url">
+          <input type="hidden" name="name" value="{{ c.name }}">
+          <label>The page that lists their jobs</label><input type="url" name="url" value="{{ c.careers_url or '' }}" placeholder="https://…" required>
+          <p class="sub small" style="margin:.3rem 0 0">If the link above is wrong or old, paste the page with the actual job list and Headstart will try to read that. For a big site, put <code>{q}</code> where the search words go.</p>
+          <div class="actions"><button class="btn small ghost">Save and try to read it</button></div>
+        </form>
+        <div class="actions">
+          <form method="post" action="/careers/check"><input type="hidden" name="name" value="{{ c.name }}"><button class="btn small ghost" {{ "disabled" if running }}>Check again now</button></form>
+          <form method="post" action="/careers/remove" data-confirm="Stop watching {{ c.name }} altogether?"><input type="hidden" name="name" value="{{ c.name }}"><button class="btn small ghost">Stop watching</button></form>
+        </div></details>
+    </div>
+    {% endfor %}
+    </div>
+  </section>
+
+  {% if nok %}
+  <section class="pane" data-pane="ok">
+    {% if held %}
+    <div class="card">
+      <h3>{{ held.changes|length }} companies can be read automatically</h3>
+      <p class="sub">That is more than Headstart changes in one go without asking ({{ held.why }}). Nothing was changed.</p>
+      <ul class="small">{% for ch in held.changes %}<li><b>{{ ch.company }}</b>: {{ ch.detail }}</li>{% endfor %}</ul>
+      <div class="actions"><form method="post" action="/careers/attach-all"><button class="btn small">Read all of them automatically</button></form></div>
+    </div>
+    {% endif %}
+    <div class="grid2">
+    {% for c in oks %}{% set ck = c.check %}
+    <div class="card">
+      <h3 style="margin:0">{{ c.name }}</h3>
+      <p class="sub" style="margin:.3rem 0">Found {{ ck.detail }}, but {{ ck.why_held }}.</p>
+      {% if ck.sample %}<p class="small dim" style="margin:.2rem 0 .5rem">On it now: {{ ck.sample }}</p>{% endif %}
+      <div class="actions" style="margin:0">
+        <form method="post" action="/careers/attach"><input type="hidden" name="name" value="{{ c.name }}"><button class="btn small">Yes, read it automatically</button></form>
+        {% if ck.evidence and ck.evidence.startswith("http") %}<a class="btn small ghost" href="{{ ck.evidence }}" target="_blank" rel="noopener">See the page</a>{% endif %}
+        <form method="post" action="/careers/dismiss"><input type="hidden" name="name" value="{{ c.name }}"><button class="btn small ghost">No, I'll check it myself</button></form>
+      </div>
+    </div>
+    {% endfor %}
+    {% for c in covered %}
+    <div class="card">
+      <h3 style="margin:0">{{ c.name }}</h3>
+      <p class="sub" style="margin:.3rem 0 .5rem">{{ c.check.detail[:1]|upper }}{{ c.check.detail[1:] }}. Its roles already reach you through {{ c.check.covered_by }}.</p>
+      <div class="actions" style="margin:0">
+        <form method="post" action="/careers/remove"><input type="hidden" name="name" value="{{ c.name }}"><button class="btn small">Remove {{ c.name }} from the list</button></form>
+        <form method="post" action="/careers/dismiss"><input type="hidden" name="name" value="{{ c.name }}"><button class="btn small ghost">Keep it, I'll check it myself</button></form>
+      </div>
+    </div>
+    {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  <section class="pane" data-pane="auto">
+    {% if not auto %}<div class="muted-empty">Nothing yet. Companies move here when Headstart finds their board, or a careers page it can read.</div>{% else %}
+    <p class="sub" style="margin:.2rem 0 .6rem">New roles from these reach your Inbox and phone like any other board. A careers page is loaded at most every {{ page_minutes }} minutes.</p>
+    <div class="scroll">
+    <table>
+      <tr><th>Company</th><th>Read from</th><th class="num">Jobs seen</th><th class="num">Matched</th><th>Last read</th><th>Problem</th><th></th></tr>
+      {% for c in auto %}{% set b = c.b %}
+      <tr>
+        <td>{{ c.name }}</td>
+        <td class="dim">{% if c.url %}<a href="{{ c.url }}" target="_blank" rel="noopener">{{ c.how }}</a>{% else %}{{ c.how }}{% endif %}</td>
+        <td class="num">{{ b.last_count if b.last_count is not none else "–" }}</td>
+        <td class="num">{{ c.matched or "" }}</td>
+        <td class="dim">{% if b.last_ok_at %}{{ ago(b.last_ok_at) }}{% else %}first read pending{% endif %}</td>
+        <td style="color:var(--bad)">{% if b.failures %}{{ b.failures }} failed: {{ b.last_error }}{% endif %}</td>
+        <td>{% if c.source == "page" %}<form method="post" action="/careers/manual" data-confirm="Stop reading {{ c.name }}'s page automatically and check it yourself instead?"><input type="hidden" name="name" value="{{ c.name }}"><button class="btn small ghost">Stop</button></form>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </table>
+    </div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

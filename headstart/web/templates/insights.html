@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% import "_icons.html" as ic %}
+{% block title %}Insights · {{ app_name() }}{% endblock %}
+{% block main_class %}wide{% endblock %}
+{% block content %}
+{% macro grouptable(title, rows) %}
+{% if rows %}<div class="card"><h3>{{ title }}</h3>
+<table>
+  <tr><th></th><th class="num">Applied</th><th class="num">Responses</th><th>Rate</th></tr>
+  {% for r in rows %}<tr><td>{{ r.label }}</td><td class="num">{{ r.n }}</td><td class="num">{{ r.responses }}{% if r.interviews %} <small class="dim">({{ r.interviews }} int.)</small>{% endif %}</td>
+    <td style="width:38%"><span class="bar" style="width:{{ (r.rate or 0) * 0.7 }}%"></span>{{ r.rate }}%</td></tr>{% endfor %}
+</table></div>{% endif %}
+{% endmacro %}
+
+<div class="phead"><div class="ptext"><h1>Insights</h1><p class="sub">How fast you hear about roles, what happens next, and what gets answers.</p></div></div>
+
+<div class="kpis">
+  <div class="kpi">{{ ic.i("send", 20) }}<span class="kv2">{{ speed.knew|mins if speed.knew is not none else "–" }}</span><span class="kl">median, posted to your phone</span></div>
+  <div class="kpi">{{ ic.i("doc", 20) }}<span class="kv2">{{ speed.ready|mins if speed.ready is not none else "–" }}</span><span class="kl">median, phone to packet</span></div>
+  <div class="kpi">{{ ic.i("pipeline", 20) }}<span class="kv2">{{ rep.n if rep else 0 }}</span><span class="kl">applications sent</span></div>
+  <div class="kpi">{{ ic.i("replies", 20) }}<span class="kv2">{{ (rep.rate ~ "%") if rep and rep.rate is not none else "–" }}</span><span class="kl">got a human response</span></div>
+  <div class="kpi">{{ ic.i("spark", 20) }}<span class="kv2">{{ scored }}</span><span class="kl">roles scored</span></div>
+  <div class="kpi">{{ ic.i("cog", 20) }}<span class="kv2">{{ calls_today if calls_today is not none else "–" }}</span><span class="kl">AI calls today{% if daily_limit %} of {{ daily_limit }}{% endif %}</span></div>
+</div>
+
+<div class="tabset" id="insights">
+  <nav class="seg" aria-label="Insights">
+    <button data-tab="outcomes">{{ ic.i("replies", 17) }}Outcomes{% if rep and rep.suggestions %}<span class="badge hot">{{ rep.suggestions|length }}</span>{% endif %}</button>
+    <button data-tab="funnel">{{ ic.i("pipeline", 17) }}Funnel and fit</button>
+    <button data-tab="gaps">{{ ic.i("gaps", 17) }}Gaps{% if gaps %}<span class="badge">{{ gaps|length }}</span>{% endif %}</button>
+    <button data-tab="ai">{{ ic.i("cog", 17) }}AI and pushes</button>
+  </nav>
+
+  <section class="pane" data-pane="outcomes">
+  {% if rep and rep.n %}
+    {% for sgg in rep.suggestions %}
+    <div class="card"><div class="cardhead">{{ ic.tile("spark", 20) }}<h3>Suggestion: set {{ sgg.setting }} from {{ sgg.current }} to {{ sgg.value }}</h3></div>
+      <p>{{ sgg.why }}</p>
+      <form method="post" action="/insights/accept" class="actions"><input type="hidden" name="setting" value="{{ sgg.setting }}"><input type="hidden" name="value" value="{{ sgg.value }}"><button class="btn small">Make the change</button></form></div>
+    {% endfor %}
+    <p class="sub">A response is a human moving you forward: a reply, screen, interview or offer. {{ rep.rejected }} rejection{{ "s" if rep.rejected != 1 }}, {{ rep.silent }} with no word yet{% if rep.closed_after_apply %}, {{ rep.closed_after_apply }} postings taken down after you applied{% endif %}. Small numbers swing a lot; read these as hints until there are a few dozen applications.</p>
+    <div class="grid2">
+      {{ grouptable("By how soon you applied (the speed bet)", rep.speed) }}
+      {{ grouptable("By fit score", rep.score) }}
+      {{ grouptable("By sector", rep.sector) }}
+      {{ grouptable("By area", rep.area) }}
+      {{ grouptable("By job board", rep.source) }}
+      {{ grouptable("By resume variant", rep.variant) }}
+      {{ grouptable("First draft or redrafted", rep.versions) }}
+    </div>
+    {% if bullets %}
+    <div class="card"><h3>Career-bank entries in the packets you sent</h3>
+    <table>
+      <tr><th>Entry</th><th class="num">Used</th><th class="num">Responses</th></tr>
+      {% for b in bullets %}<tr><td><code>{{ b.id }}</code><br><small class="dim">{{ b.text[:140] }}</small></td><td class="num">{{ b.used }}</td><td class="num">{{ b.responses }} ({{ b.rate }}%)</td></tr>{% endfor %}
+    </table></div>
+    {% endif %}
+  {% else %}
+    <div class="card"><p class="sub" style="margin:0">This fills in once you mark applications as submitted and replies come in (Reply Radar or by hand).</p></div>
+  {% endif %}
+  </section>
+
+  <section class="pane" data-pane="funnel">
+  <div class="grid2">
+    <div class="card"><h3>Funnel</h3>
+      {% set stages = [("Scored", scored), ("Ready to review", funnel.get("ready", 0)), ("Approved", funnel.get("approved", 0) + funnel.get("filled", 0)), ("Applied", funnel.get("applied", 0)), ("Responses", (rep.responses if rep else 0))] %}
+      {% set top = (stages|map(attribute=1)|max) or 1 %}
+      <div class="funnel">{% for label, n in stages %}<div class="fstep"><span class="fl">{{ label }}</span><span class="fb"><span style="width:{{ [3, (n / top * 100)|round|int]|max }}%"></span></span><b>{{ n }}</b></div>{% endfor %}</div>
+      <p class="sub" style="margin:.75rem 0 0">Also: {{ funnel.get("low_fit", 0) }} low fit, {{ funnel.get("skipped", 0) }} skipped, {{ funnel.get("closed", 0) }} closed.{% for o, n in outcomes.items() %} {{ n }} {{ o|replace("_", " ") }}.{% endfor %}</p>
+    </div>
+    <div class="card"><h3>Fit scores across {{ scored }} scored roles</h3>
+      {% set dtop = dist|max or 1 %}
+      <div class="histo">{% for i in range(5) %}<div class="hcol"><span class="hb" style="height:{{ [2, (dist[i] / dtop * 100)|round|int]|max }}%"></span><b>{{ dist[i] }}</b><small>{{ i * 20 }}–{{ i * 20 + 19 if i < 4 else 100 }}</small></div>{% endfor %}</div>
+    </div>
+  </div>
+  </section>
+
+  <section class="pane" data-pane="gaps">
+  <div class="card">
+    <div class="split"><h3 style="margin:0">What postings ask for that your career bank does not show</h3><a class="btn small" href="/gaps">Go through them</a></div>
+    {% if gaps %}
+    <p class="sub">Counted across every scored role. Near the top: worth learning, or worth writing down if you already have it.</p>
+    <table>{% set gtop = gaps[0][1] %}
+      {% for term, n in gaps %}<tr><td><a href="/gaps?focus={{ term|urlencode }}">{{ term }}</a></td><td style="width:55%"><span class="bar" style="width:{{ (n / gtop * 80)|round|int }}%"></span>{{ n }}</td></tr>{% endfor %}
+    </table>
+    {% else %}<p class="sub">Nothing yet. This fills in as roles are scored.</p>{% endif %}
+  </div>
+  </section>
+
+  <section class="pane" data-pane="ai">
+  <div class="grid2">
+    <div class="card"><h3>AI use, last 7 days</h3>
+      {% if calls_today is not none %}<p class="sub">{{ calls_today }} of {{ daily_limit }} calls used today. {% if ai_kind() == "plan" %}Calls run on your {{ ai_name() }} subscription; a dollar figure, where shown, is what they would cost at API prices.{% elif ai_kind() == "api" %}Dollar figures use the prices under Setup → AI connection.{% elif ai_kind() == "local" %}Calls run on this computer at no charge.{% endif %}</p>{% endif %}
+      <div class="scroll"><table>
+        <tr><th>Task</th><th class="num">Calls</th><th class="num">Failed</th><th class="num">Avg s</th><th class="num">API value</th></tr>
+        {% for r in llm %}<tr><td>{{ r.purpose }}</td><td class="num">{{ r.n }}</td><td class="num">{{ r.n - (r.ok or 0) }}</td><td class="num">{{ ((r.ms or 0) / 1000)|round(1) }}</td><td class="num">${{ "%.2f"|format(r.cost or 0) }}</td></tr>
+        {% else %}<tr><td colspan="5" class="dim">No calls yet.</td></tr>{% endfor %}
+      </table></div>
+    </div>
+    <div class="card"><h3>Pushes, last 7 days</h3>
+      <div class="kpis" style="margin:0">{% for p in pushes %}<div class="kpi"><span class="kv2">{{ p.ok or 0 }}</span><span class="kl">{{ p.kind }}{% if p.n != (p.ok or 0) %} ({{ p.n - (p.ok or 0) }} failed){% endif %}</span></div>{% else %}<p class="sub">None yet.</p>{% endfor %}</div>
+    </div>
+  </div>
+  </section>
+</div>
+{% endblock %}

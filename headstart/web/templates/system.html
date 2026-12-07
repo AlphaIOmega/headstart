@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}System · {{ app_name() }}{% endblock %}
+{% import "_icons.html" as ic %}
+{% block main_class %}wide{% endblock %}
+{% block content %}
+<div class="phead">{{ ic.tile("system") }}<div class="ptext"><h1>System</h1><p class="sub">Headstart's own health: heartbeat, security, backups and automatic changes.</p></div></div>
+
+<div class="tabset" id="system">
+  <nav class="seg" aria-label="System"><button data-tab="running">{{ ic.i("system", 17) }}Running</button><button data-tab="security">{{ ic.i("settings", 17) }}Security</button><button data-tab="backups">{{ ic.i("doc", 17) }}Backups</button><button data-tab="variants">{{ ic.i("stories", 17) }}Variants</button><button data-tab="tiers">{{ ic.i("sources", 17) }}Board changes</button></nav>
+<section class="pane" data-pane="running">
+<div class="stats">
+  <span><b>{{ (heartbeat|round|int ~ "m") if heartbeat is not none else "–" }}</b>since the scanner's last heartbeat</span>
+  <span><b>{{ (last_backup.at|clock) if last_backup else "never" }}</b>{{ "since the last backup" if last_backup else "backed up" }}</span>
+</div>
+<p class="sub">A separate watchdog (set up by `headstart service install`) pushes to your phone if the heartbeat goes quiet for {{ ops_cfg.heartbeat_stale_minutes }} minutes.{% if ops_cfg.healthcheck_url %} Each heartbeat also pings your outside check, so you hear about it even if the whole Headstart computer is down.{% else %} For a warning even when the whole Headstart computer is off, add an outside check (for example a free healthchecks.io check) as ops.healthcheck_url.{% endif %}</p>
+<p class="sub"><a href="/log">Open the log</a> to see when each board was searched, every push and AI call, and anything that went wrong.</p>
+<table style="max-width:30rem">{% for k, v in periodic.items() %}<tr><td>{{ k|replace("_", " ") }}</td><td class="dim">{{ (v|clock ~ " ago") if v else "not yet" }}</td></tr>{% endfor %}</table>
+
+</section>
+<section class="pane" data-pane="security">
+<table>
+{% for name, ok, detail in checks %}<tr><td style="width:12rem">{{ name }}</td><td style="color:{{ 'var(--fresh)' if ok else 'var(--bad)' }}">{{ "ok" if ok else "attention" }}</td><td class="dim">{{ detail }}</td></tr>{% endfor %}
+</table>
+<form method="post" action="/system/fix-permissions" class="actions"><button class="btn small ghost">Make config files private</button></form>
+
+</section>
+<section class="pane" data-pane="backups">
+<p class="sub">Every night at {{ ops_cfg.backup_time }}, the database, config/ and every packet go into one archive in <code>{{ backup_dir }}</code>, keeping the last {{ ops_cfg.backup_keep }}. Point ops.backup_dir at an iCloud Drive or external-disk folder to keep a copy off this machine. Restore with <code>headstart restore &lt;file&gt;</code> while Headstart is stopped.</p>
+<form method="post" action="/system/backup" class="actions"><button class="btn small">Back up now</button></form>
+<table style="max-width:36rem">{% for b in backups %}<tr><td>{{ b.name }}</td><td class="num dim">{{ (b.bytes / 1e6)|round(1) }} MB</td></tr>{% else %}<tr><td class="dim">None yet.</td></tr>{% endfor %}</table>
+
+</section>
+<section class="pane" data-pane="variants">
+<p class="sub">From <code>config/variants.yaml</code>. A draft for a company in a variant's sectors leads with, includes and avoids the entries listed.</p>
+<table>{% for name, v in variants.items() %}<tr><td><b>{{ name }}</b><br><small class="dim">{{ (v.sectors or [])|join(", ") }}</small></td><td class="dim">lead: {{ (v.lead_with or [])|join(", ") }}<br>always: {{ (v.pin or [])|join(", ") }}<br>never: {{ (v.ban or [])|join(", ") }}</td></tr>{% endfor %}</table>
+{% for p in variant_problems %}<div class="flag warn">{{ p }}</div>{% endfor %}
+
+</section>
+<section class="pane" data-pane="tiers">
+<p class="sub">Boards that post matching roles often are checked every 3 minutes; ones that never do drop to every 30. Add <code>tier_locked: true</code> to a company in companies.yaml to stop this.</p>
+{% if tier_held %}<p class="warn">Held on {{ tier_held.at[:10] }}, nothing changed: {{ tier_held.why }}. Run <code>headstart tiers</code> to read the plan.</p>{% endif %}
+<table>{% for t in tier_log %}<tr><td>{{ t.company }}</td><td>{{ t.from }} → {{ t.to }}</td><td class="dim">{{ t.why }} · {{ t.at[:10] }}</td></tr>{% else %}<tr><td class="dim">No changes yet.</td></tr>{% endfor %}</table>
+</section>
+</div>
+{% endblock %}

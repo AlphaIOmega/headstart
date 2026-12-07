@@ -1,0 +1,73 @@
+{% extends "setup_base.html" %}
+{% block step %}
+<h1>What you want</h1>
+<p class="sub">{{ app_name() }} only tells you about roles whose title matches these, in places you would work. This is also what the AI is told you are aiming for, so keep it true.</p>
+{% if proposed %}<div class="alert warn" role="status">{{ label }} filled this in from your career bank and what you said at step 1. Check every line; it is a first guess.</div>{% endif %}
+<form method="post" action="/setup/target">
+  <h2>The role</h2>
+  <div class="card">
+    <div class="inline">
+      <div style="flex:1;min-width:12rem"><label for="role">The kind of role, in two or three words</label><input id="role" name="role" type="text" value="{{ v.role or '' }}" placeholder="Staff Accountant"></div>
+      <div style="flex:2;min-width:14rem"><label for="summary">In a phrase, with close variants</label><input id="summary" name="summary" type="text" value="{{ v.summary or '' }}" placeholder="Staff accountant and same-level general-ledger roles (senior accountant, GL accountant)"></div>
+    </div>
+    <label for="core">Job titles to tell you about straight away, one per line</label>
+    <textarea id="core" name="core" rows="7" required placeholder="staff accountant&#10;senior accountant&#10;general ledger accountant">{{ v.core|join("\n") }}</textarea>
+    <p class="sub small" style="margin:.3rem 0 0">A posting matches when its title contains one of these phrases. "accountant" matches "Senior Accountant II"; "staff accountant" does not match "Accounting Manager".</p>
+    <label for="adjacent">Neighbouring titles: tell me, but do not draft unless I ask <span class="sub small">optional</span></label>
+    <textarea id="adjacent" name="adjacent" rows="4">{{ v.adjacent|join("\n") }}</textarea>
+    <fieldset class="wiz-set"><legend>Leave out titles that are</legend>
+      {% for key, text, pats in choices %}<label class="check"><input type="checkbox" name="exclude_ticked" value="{{ key }}" {{ "checked" if key in v.ticked }}> {{ text }}</label>{% endfor %}
+    </fieldset>
+    <label for="exclude_words">Also leave out titles containing these words <span class="sub small">optional, one per line</span></label>
+    <textarea id="exclude_words" name="exclude_words" rows="2" placeholder="recruiter">{{ v.words|join("\n") }}</textarea>
+    {% if v.other %}<details><summary class="sub small">Advanced patterns ({{ v.other|length }})</summary>
+      <p class="sub small">Regular expressions kept from your settings file, one per line.</p>
+      <textarea name="exclude_other" rows="{{ [v.other|length, 8]|min }}" spellcheck="false">{{ v.other|join("\n") }}</textarea></details>{% endif %}
+    <fieldset class="wiz-set"><legend>Seniority you want <span class="sub small">leave all unticked for any{% if v.level_hint %}; {{ label }} reads your history as {{ v.level_hint }} level for this role{% endif %}</span></legend>
+      <div class="inline">{% for l in levels %}<label class="check"><input type="checkbox" name="levels" value="{{ l }}" {{ "checked" if l in v.levels }}> {{ l|capitalize }}</label>{% endfor %}</div>
+    </fieldset>
+    <label class="check"><input type="checkbox" name="no_management" value="1" {{ "checked" if v.no_management }}> I do not want to manage people (score people-manager roles as a poor fit)</label>
+  </div>
+
+  <h2>Where</h2>
+  <div class="card">
+    <label class="check"><input type="checkbox" name="remote" value="1" {{ "checked" if v.remote }}> Remote roles anywhere in the United States</label>
+    <label for="areas">Areas you would work in, on-site or hybrid, one per line</label>
+    <textarea id="areas" name="areas" rows="4" placeholder="Denver area: denver, boulder, aurora, lakewood, littleton">{{ v.areas }}</textarea>
+    <p class="sub small" style="margin:.3rem 0 0">Each line is a name, a colon, then the town names a posting's location line might use, separated by commas (or by semicolons when a town needs its state, like "springfield, il"). Include an area you would move to. {{ app_name() }} covers jobs in the United States only.</p>
+    {% if connected %}<div class="inline" style="margin-top:.5rem">
+      <input type="text" id="area-places" placeholder="{{ home or 'Denver, CO' }}; Austin, TX" aria-label="Cities to find the surrounding towns for" style="flex:1;min-width:12rem">
+      <button class="btn small ghost" type="button" id="area-suggest">Ask {{ label }} for the nearby towns</button><small id="area-status" role="status"></small>
+    </div>{% endif %}
+  </div>
+
+  <h2>Pay <span class="sub small">optional</span></h2>
+  <div class="card">
+    <div class="inline">
+      <div style="flex:1;min-width:10rem"><label for="floor">The least you would accept, per year</label><input id="floor" name="floor" type="text" inputmode="numeric" value="{{ v.floor }}" placeholder="70000"></div>
+      <div style="flex:1;min-width:10rem"><label for="pay_target">What you would like</label><input id="pay_target" name="pay_target" type="text" inputmode="numeric" value="{{ v.pay_target }}" placeholder="85000"></div>
+    </div>
+    <p class="sub small" style="margin:.3rem 0 0">A posting whose stated pay tops out below your least is not sent to your phone. Postings with no pay stated are always shown.</p>
+    <div class="inline">
+      <div style="flex:1;min-width:10rem"><label for="ask_low">The range you state when a form asks: from</label><input id="ask_low" name="ask_low" type="text" inputmode="numeric" value="{{ v.ask_low }}"></div>
+      <div style="flex:1;min-width:10rem"><label for="ask_high">to</label><input id="ask_high" name="ask_high" type="text" inputmode="numeric" value="{{ v.ask_high }}"></div>
+    </div>
+  </div>
+
+  <h2>How to describe you</h2>
+  <div class="card">
+    <label for="background">Where you are coming from. Completes the sentence "The candidate is…"</label>
+    <textarea id="background" name="background" rows="3" placeholder="continuing in accounts payable with five years' experience, and moving toward general-ledger work">{{ v.background }}</textarea>
+    <label for="sectors">Industries you prefer, most wanted first, one per line <span class="sub small">optional</span></label>
+    <textarea id="sectors" name="sectors" rows="3">{{ v.sectors|join("\n") }}</textarea>
+    <label for="guard_titles">Job titles you are aiming for but have never held, one per line</label>
+    <textarea id="guard_titles" name="guard_titles" rows="3">{{ v.guard_titles|join("\n") }}</textarea>
+    <p class="sub small" style="margin:.3rem 0 0">A draft that reads as if you already hold one of these ("as a Staff Accountant, I…") is stopped until you fix it.</p>
+    <label for="never_claim">Things a draft must never say or imply about you, one per line</label>
+    <textarea id="never_claim" name="never_claim" rows="3" placeholder="A CPA licence&#10;Experience managing a team">{{ v.never_claim|join("\n") }}</textarea>
+    <label for="interview_themes">What interviews for these roles usually probe <span class="sub small">optional</span></label>
+    <input id="interview_themes" name="interview_themes" type="text" value="{{ v.interview_themes }}">
+  </div>
+  <div class="actions"><button class="btn" type="submit">Save and continue</button></div>
+</form>
+{% endblock %}

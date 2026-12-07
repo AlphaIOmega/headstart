@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}Apply · {{ job.title }} · {{ job.company }}{% endblock %}
+{% block content %}
+<div data-job="{{ job.id }}" data-working="0" data-state="{{ job.status }}|{{ job.stage or 'null' }}|{{ packet.version if packet else 0 }}|{{ answers|length }}"></div>
+<p class="sub" style="margin-top:.5rem"><a href="/job/{{ job.id }}">← {{ job.title }} · {{ job.company }}</a></p>
+<h1>Apply kit</h1>
+<p class="sub">Everything the form will ask for. Headstart fills what it can and stops; you review and press Submit.</p>
+
+{% if gate %}<div class="alert bad">Not ready to fill: {{ gate|join("; ") }}. <a href="/job/{{ job.id }}">Settle that on the packet first.</a></div>
+{% elif packet and not approved %}<div class="alert">Approve the packet before prefilling. <a href="/job/{{ job.id }}">Back to the packet.</a></div>{% endif %}
+
+<div class="actions">
+  {% if job.apply_url or job.url %}<a class="btn" href="{{ job.apply_url or job.url }}" target="_blank" rel="noopener">Open the application</a>{% endif %}
+  <button id="prefill" class="btn ghost" type="button" {{ "disabled" if gate or not approved or filler_busy or not packet }}>Prefill on the Headstart computer</button>
+</div>
+<p class="sub" id="prefill-note">{% if filler_busy %}A prefill window is already open on the Headstart computer.{% else %}Prefill opens a browser window on the Headstart computer, so use it when you are at that screen. It never submits, signs in, solves a CAPTCHA or answers demographic questions.{% endif %}</p>
+
+{% if packet %}
+<h2>Files</h2>
+<div class="actions">
+  <a class="btn small ghost" href="/job/{{ job.id }}/file/resume_pdf">Resume PDF</a>
+  <a class="btn small ghost" href="/job/{{ job.id }}/file/resume_docx">Resume DOCX</a>
+  <a class="btn small ghost" href="/job/{{ job.id }}/file/letter_pdf">Letter PDF</a>
+  <a class="btn small ghost" href="/job/{{ job.id }}/file/letter_docx">Letter DOCX</a>
+</div>
+{% endif %}
+
+<h2>Your details</h2>
+{% for k, v in fields %}{{ m.kv(k, v) }}{% endfor %}
+{% if portfolio_url %}{{ m.kv("Portfolio", portfolio_url) }}{% endif %}
+
+<h2>Standard answers</h2>
+{% for k, v in std %}{{ m.kv(k, v) }}{% endfor %}
+{% if std_missing %}<p class="sub" style="margin-top:.5rem">Not set yet, so left for you on every form: {{ std_missing|join(", ")|lower }}. Add them in <code>config/answers.yaml</code>.</p>{% endif %}
+
+<h2 id="answers">This form's questions</h2>
+{% for qid, a in answers.items() %}
+  <div class="kv">
+    <span class="k">{{ a.label }}</span>
+    <span class="v">{% if a.answer %}{{ a.answer }}{% else %}<span class="dim">Yours to answer{% if a.note %}: {{ a.note }}{% endif %}</span>{% endif %}</span>
+    {% if a.answer %}<button class="btn small ghost" type="button" data-copy="">Copy</button>{% else %}<span></span>{% endif %}
+  </div>
+  {% for f in a.flags or [] %}<div class="flag warn">Not typed for you: {{ f }}. Rewrite it in your own words, or copy it if it is true.</div>{% endfor %}
+  {% if a.answer and not a.options and a.label not in saved %}<form method="post" action="/job/{{ job.id }}/answers/save" style="margin:-.2rem 0 .3rem"><input type="hidden" name="qid" value="{{ qid }}"><button class="link">Save to my answer library</button></form>{% endif %}
+  {% for r in similar.get(qid, []) %}
+  <details class="libhit"><summary>You answered a similar question for {{ r.company or "an earlier application" }}</summary>
+    <div class="kv" style="grid-template-columns:1fr auto"><span class="v"><small class="dim">{{ r.question }}</small><br>{{ r.answer }}</span><button class="btn small ghost" type="button" data-copy="">Copy</button></div>
+  </details>
+  {% endfor %}
+{% else %}
+  <p class="sub">{% if job.source == "greenhouse" %}No custom questions on this form, or they are still being drafted.{% else %}This job board does not publish its form questions ahead of time. Paste any free-text question below.{% endif %}</p>
+{% endfor %}
+{% if packet %}
+<form method="post" action="/job/{{ job.id }}/answer" class="card" style="margin-top:.75rem">
+  <label for="q">Draft an answer to a question on the form</label>
+  <textarea id="q" name="question" required placeholder="Why do you want to work here? Describe a time you…"></textarea>
+  <div class="actions"><button class="btn small" type="submit">Draft from my career bank</button><small>Takes about 15 seconds; the page refreshes when it is ready.</small></div>
+</form>
+{% endif %}
+
+{% if letter_text %}
+<h2>Cover letter text <small>(for forms with a paste box)</small></h2>
+<div class="card"><div class="posting" id="lettertext">{{ letter_text }}</div>
+  <div class="actions"><button class="btn small ghost" type="button" data-copy="lettertext">Copy letter</button></div></div>
+{% endif %}
+
+<div class="sticky-actions">
+  {% if job.status != "applied" %}
+  <form method="post" action="/job/{{ job.id }}/submitted" data-confirm="Mark this application as submitted?">
+    <button class="btn" type="submit">I submitted it</button>
+  </form>
+  {% else %}
+  <span class="sub">Marked as submitted {{ job.applied_at|clock }} ago.</span>
+  {% endif %}
+</div>
+{% endblock %}

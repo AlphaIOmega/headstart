@@ -1,0 +1,49 @@
+{% extends "setup_base.html" %}
+{% block step %}
+<h1>Companies to watch</h1>
+<p class="sub">{{ app_name() }} reads each company's own job board every few minutes, which is how it hears about a role before the big job sites do. Start with a handful you would be glad to work for; you can add more any time from Sources. It does not search LinkedIn or Indeed: when you find a role there, add it by its link.</p>
+
+<div id="co-state" class="card wiz-busy" role="status" data-suggest="{{ states.suggest.state if states.suggest else '' }}" data-add="{{ states.companies.state if states.companies else '' }}" {% if not ((states.suggest and states.suggest.state == "running") or (states.companies and states.companies.state == "running")) %}hidden{% endif %}>
+  <span class="wiz-spin" aria-hidden="true"></span><span id="co-state-text">{% if states.companies and states.companies.state == "running" %}Finding each company's job board ({{ prog.done or 0 }} of {{ prog.total or "?" }})…{% else %}Asking {{ label }} for companies. About half a minute…{% endif %}</span>
+</div>
+{% if states.suggest and states.suggest.state == "failed" %}<div class="alert bad">The suggestion did not finish: {{ states.suggest.error }}</div>{% endif %}
+{% if prog.added is defined and not (states.companies and states.companies.state == "running") %}<div class="alert good" role="status">Added {{ prog.added }} of {{ prog.total }}.{% if prog.problems %} Not added: {{ prog.problems|join("; ") }}.{% endif %}</div>{% endif %}
+
+<div class="card">
+  <b>You are watching {{ watched|length }} compan{{ "y" if watched|length == 1 else "ies" }}</b>{% if watched %}<span class="sub">, {{ readable }} with a job board {{ app_name() }} can read{% endif %}</span>
+  {% if watched %}<div class="chips" style="margin-top:.5rem">{% for c in watched[:60] %}<span class="chip {{ 'have' if c.source }}">{{ c.name }}</span>{% endfor %}{% if watched|length > 60 %}<span class="chip">and {{ watched|length - 60 }} more</span>{% endif %}</div>{% endif %}
+</div>
+
+<h2>Get suggestions</h2>
+<div class="actions">
+  {% if connected %}<form method="post" action="/setup/companies/suggest"><input type="hidden" name="how" value="ai"><button class="btn small" type="submit">Ask {{ label }} for companies that fit me</button></form>{% endif %}
+  {% for p in packs %}<form method="post" action="/setup/companies/suggest"><input type="hidden" name="how" value="pack"><input type="hidden" name="pack" value="{{ p.id }}"><button class="btn small ghost" type="submit" title="{{ p.blurb }}">Starter pack: {{ p.name }} ({{ p.count }})</button></form>{% endfor %}
+</div>
+{% if not connected %}<p class="sub small">Connect an AI at step 2 to get suggestions drawn from your own history.</p>{% endif %}
+
+{% if suggestions %}
+<form method="post" action="/setup/companies/add" class="card" id="co-form">
+  <div class="wiz-row"><b>{{ suggestions|length }} suggestion{{ "s" if suggestions|length != 1 }}</b>
+    <span class="inline"><button class="btn small ghost" type="button" data-tick="all">Tick all</button><button class="btn small ghost" type="button" data-tick="none">Untick all</button></span></div>
+  <p class="sub small">AI suggestions come from the model's memory and may be out of date, so check each name is a real company you would work for. Where {{ app_name() }} finds a job board it can read, it watches it; the others are kept under More → Careers pages for you to check by hand.</p>
+  <div class="picklist wiz-pick">
+    {% for s in suggestions %}
+    <label class="check"><input type="checkbox" name="sid" value="{{ s.id }}"><span><b>{{ s.company }}</b>{% if s.sector %} <span class="chip">{{ s.sector }}</span>{% endif %}<span class="sub small" style="display:block">{{ s.reason }}</span></span></label>
+    {% endfor %}
+  </div>
+  <div class="actions"><button class="btn" type="submit">Watch the ticked companies</button><small>A few seconds per company.</small></div>
+</form>
+<form method="post" action="/setup/companies/dismiss" class="actions"><button class="btn small ghost" type="submit">Clear this list</button></form>
+{% endif %}
+
+<h2>Add one yourself</h2>
+<form method="post" action="/setup/companies/manual" class="card">
+  <div class="inline">
+    <div style="flex:1;min-width:11rem"><label for="cname">Company name</label><input id="cname" name="name" type="text" required></div>
+    <div style="flex:1;min-width:11rem"><label for="cwhere">Its website or careers page</label><input id="cwhere" name="where" type="text" placeholder="example.com" autocapitalize="none"></div>
+  </div>
+  <div class="actions"><button class="btn small" type="submit">Find its job board</button><small>Takes a few seconds.</small></div>
+</form>
+
+<form method="post" action="/setup/companies/done" class="actions"><button class="btn" type="submit">Continue</button>{% if not watched %}<small>You can continue with none and add companies later, but nothing will reach your phone until you watch at least one.</small>{% endif %}</form>
+{% endblock %}

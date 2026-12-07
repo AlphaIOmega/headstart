@@ -1,0 +1,13 @@
+{% extends "setup_base.html" %}
+{% block step %}
+<h1>Answers for application forms</h1>
+<p class="sub">Forms keep asking the same things. What you write here is typed in word for word. Anything you leave blank is never guessed: the form filler leaves that field for you. {{ app_name() }} never answers questions about gender, race, age, disability or veteran status.</p>
+<form method="post" action="/setup/answers" class="card">
+  {% for key, label, hint in fields %}
+  <label for="a-{{ key }}">{{ label }}</label>
+  <input id="a-{{ key }}" name="{{ key }}" type="text" value="{{ values[key] or '' }}">
+  <p class="sub small" style="margin:.25rem 0 0">{{ hint }}</p>
+  {% endfor %}
+  <div class="actions"><button class="btn" type="submit">Save and continue</button></div>
+</form>
+{% endblock %}

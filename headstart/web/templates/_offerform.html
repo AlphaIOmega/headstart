@@ -1,0 +1,42 @@
+<form method="post" action="/pay/offer">
+  {% if o.id %}<input type="hidden" name="id" value="{{ o.id }}">{% endif %}
+  <label>From an application</label>
+  <select name="job_id"><option value="">(none, or not tracked here)</option>{% for j in jobs or [] %}<option value="{{ j.id }}" {{ "selected" if o.job_id == j.id }}>{{ j.company }} · {{ j.title }}</option>{% endfor %}</select>
+  <div class="inline">
+    <div style="flex:1;min-width:9rem"><label>Company</label><input type="text" name="company" value="{{ o.company or '' }}"></div>
+    <div style="flex:1;min-width:9rem"><label>Title</label><input type="text" name="title" value="{{ o.title or '' }}"></div>
+  </div>
+  <div class="inline">
+    <div style="flex:1;min-width:7rem"><label>Base salary</label><input type="text" name="base" inputmode="numeric" value="{{ o.base or '' }}" placeholder="115000"></div>
+    <div style="flex:1;min-width:7rem"><label>Variable at target</label><input type="text" name="variable" inputmode="numeric" value="{{ o.variable or '' }}" placeholder="30000"></div>
+    <div style="flex:1;min-width:7rem"><label>Variable is</label><select name="variable_kind">{% for k in ["", "commission", "bonus"] %}<option {{ "selected" if o.variable_kind == k }}>{{ k }}</option>{% endfor %}</select></div>
+  </div>
+  <div class="inline">
+    <div style="flex:1;min-width:7rem"><label>Equity per year</label><input type="text" name="equity_year" value="{{ o.equity_year or '' }}"></div>
+    <div style="flex:1;min-width:7rem"><label>Signing bonus</label><input type="text" name="signing" value="{{ o.signing or '' }}"></div>
+    <div style="flex:1;min-width:7rem"><label>Benefits worth / yr</label><input type="text" name="benefits_year" value="{{ o.benefits_year or '' }}" placeholder="401k match, HSA"></div>
+  </div>
+  <div class="inline">
+    <div style="flex:1;min-width:6rem"><label>PTO days</label><input type="text" name="pto_days" value="{{ o.pto_days or '' }}"></div>
+    <div style="flex:1;min-width:6rem"><label>Travel %</label><input type="text" name="travel_pct" value="{{ o.travel_pct or '' }}"></div>
+    <div style="flex:1;min-width:8rem"><label>Area</label><select name="area"><option value=""></option>{% for a in area_names or [] %}<option {{ "selected" if o.area == a }}>{{ a }}</option>{% endfor %}</select></div>
+    <div style="flex:1;min-width:8rem"><label>Respond by</label><input type="date" name="deadline" value="{{ o.deadline or '' }}"></div>
+  </div>
+  <details {{ "open" if o.eq_type or o.eq_shares }}><summary class="sub" style="margin:.6rem 0 .2rem">Equity details (for the equity range)</summary>
+  <div class="inline">
+    <div style="flex:1;min-width:9rem"><label>Kind</label><select name="eq_type"><option value=""></option>
+      {% for k, l in [("rsu", "RSUs, public company"), ("options", "Stock options"), ("rsu_private", "RSUs, private company")] %}<option value="{{ k }}" {{ "selected" if o.eq_type == k }}>{{ l }}</option>{% endfor %}</select></div>
+    <div style="flex:1;min-width:7rem"><label>Shares or options</label><input type="text" name="eq_shares" value="{{ o.eq_shares or '' }}" inputmode="numeric"></div>
+    <div style="flex:1;min-width:6rem"><label>Strike price</label><input type="text" name="eq_strike" value="{{ o.eq_strike or '' }}" inputmode="decimal"></div>
+  </div>
+  <div class="inline">
+    <div style="flex:1;min-width:7rem"><label>Price per share now</label><input type="text" name="eq_price" value="{{ o.eq_price or '' }}" inputmode="decimal" placeholder="stock price or last round"></div>
+    <div style="flex:1;min-width:5rem"><label>Vest years</label><input type="text" name="eq_vest_years" value="{{ o.eq_vest_years or 4 }}"></div>
+    <div style="flex:1;min-width:5rem"><label>Cliff months</label><input type="text" name="eq_cliff_months" value="{{ o.eq_cliff_months if o.eq_cliff_months is not none else 12 }}"></div>
+    <div style="flex:1;min-width:7rem"><label>Refresher a year</label><input type="text" name="eq_refresh_year" value="{{ o.eq_refresh_year or '' }}"></div>
+    <div style="flex:1;min-width:5rem"><label>Ticker</label><input type="text" name="ticker" value="{{ o.ticker or '' }}"></div>
+  </div>
+  </details>
+  <label>Notes</label><textarea name="notes">{{ o.notes or "" }}</textarea>
+  <div class="actions"><button class="btn small">Save offer</button></div>
+</form>

@@ -1,0 +1,5 @@
+# Installed (hash-checked) before requirements.lock, so the one package that ships only as source
+# (proxy-tools, used by pywebview) can be built with --no-build-isolation and nothing unhashed is fetched.
+#   uv pip compile packaging/windows/build-tools.in --python-version 3.12 --generate-hashes \
+#     --exclude-newer 2026-11-22 -o packaging/windows/build-tools.lock
+setuptools

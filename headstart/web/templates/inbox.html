@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}Inbox · {{ app_name() }}{% endblock %}
+{% block main_class %}wide{% endblock %}
+{% block content %}
+<div class="phead"><div class="ptext"><h1>Inbox</h1><p class="sub">Every matching role, from just found to ready to send.</p></div>
+  <div class="pact"><a class="btn small ghost" href="/sources#add">Add a role</a>{% if ready %}<a class="btn small" href="/today/review">Review one by one</a>{% endif %}</div></div>
+<div id="inbox-body">{% include "_inbox_body.html" %}</div>
+{% endblock %}

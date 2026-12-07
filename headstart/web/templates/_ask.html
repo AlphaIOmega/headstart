@@ -1,0 +1,37 @@
+{# The Ask {{ ai_name() }} panel. Used on the job page (job set) and the Ask page (job none). #}
+{% import "_icons.html" as ic %}
+{% macro turnview(t, i, chat_id, loop_last=False) %}
+<div class="turn-q"><span>{{ t.q }}</span></div>
+<div class="turn-a {{ t.kind }}" data-index="{{ i }}">
+  <div class="split"><span class="kindtag">{{ {"draft": "Draft to send", "advice": "Advice", "info": "Answer"}[t.kind] }}{% if t.deep %} · thought harder{% endif %}</span>
+    <span class="tactions"><button class="link" type="button" data-askcopy>Copy</button>{% if t.kind == "draft" %} <button class="link" type="button" data-asksave="{{ i }}">Save to answer library</button>{% endif %}</span></div>
+  <div class="atext">{{ t.a }}</div>
+  {% for f in t.flags or [] %}<div class="flag warn">{{ f[0]|upper }}{{ f[1:] }}. Edit it before sending.</div>{% endfor %}
+  {% if t.questions_for_you %}<div class="qfy"><b>Only you know:</b><ul>{% for q in t.questions_for_you %}<li>{{ q }}</li>{% endfor %}</ul></div>{% endif %}
+  {% if t.sources %}<details class="tools"><summary>{{ t.sources|length }} source{{ "s" if t.sources|length != 1 }} from your career bank</summary><div class="srcs">{% for s in t.sources %}<div><code>{{ s.id }}</code><br>{{ s.text }}</div>{% endfor %}</div></details>{% endif %}
+  {% if loop_last and t.suggestions %}<div class="chips sugg">{% for q in t.suggestions %}<button type="button" class="chip" data-askq="{{ q }}">{{ q }}</button>{% endfor %}</div>{% endif %}
+</div>
+{% endmacro %}
+
+{% macro panel(chat, job, quick) %}
+{% set thread = (chat.thread if chat else []) or [] %}
+<div class="askbox card" data-chat="{{ chat.id if chat else '' }}" data-job="{{ job.id if job else '' }}">
+  <div class="split asktop">
+    <div class="cardhead" style="margin:0">{{ ic.tile("chat", 20) }}<h3>Ask {{ ai_name() }}{% if job %} about this role{% endif %}</h3></div>
+    {% if thread %}<form method="post" action="/ask/new"><input type="hidden" name="job_id" value="{{ job.id if job else '' }}"><button class="btn small ghost">New conversation</button></form>{% endif %}
+  </div>
+  <p class="sub small" style="margin:.3rem 0 .6rem">{% if job %}{{ ai_name() }} sees this posting, your fit analysis, your packet, the company card and your career bank.{% else %}{{ ai_name() }} sees your career bank, the roles in your pipeline and your gaps.{% endif %} Anything written for you to send is checked against your career bank the same way a packet is.</p>
+  <div class="askthread" aria-live="polite">
+    {% for t in thread %}{{ turnview(t, loop.index0, chat.id, loop.last) }}{% endfor %}
+  </div>
+  <div class="chips quick" {{ "hidden" if thread }}>{% for q in quick %}<button type="button" class="chip" data-askq="{{ q }}">{{ q }}</button>{% endfor %}</div>
+  <form class="askform">
+    <textarea name="q" rows="2" placeholder="{{ 'Why did you decide to apply to this role at ' ~ job.company ~ '?' if job else 'Ask anything about your search' }}" aria-label="Your question"></textarea>
+    <div class="actions" style="margin:.5rem 0 0">
+      <button class="btn small" type="submit">{{ ic.i("send", 16) }} Ask</button>
+      <label class="check" style="margin:0"><input type="checkbox" name="deep"> Think harder (slower)</label>
+      <small class="asknote"></small>
+    </div>
+  </form>
+</div>
+{% endmacro %}

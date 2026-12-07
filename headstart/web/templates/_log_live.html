@@ -1,0 +1,51 @@
+{% import "_icons.html" as ic %}
+{% set hl = health %}
+<div class="lg-hero {{ hl.state }}">
+  <span class="lg-dot" aria-hidden="true"></span>
+  <div>
+    <h2>{{ hl.headline }}{% if hl.todo %} <small>· {{ hl.todo }} thing{{ "s" if hl.todo != 1 }} to look at</small>{% endif %}</h2>
+    <p class="sub">{% if hl.last_s is not none %}Last board search {{ span(hl.last_s) }} ago{% else %}No board searched yet{% endif %}{% if next and hl.searching == "ok" %} · next: {{ next.company }} {{ next.next }}{% endif %} · {{ kpi.boards }} boards, about {{ kpi.rate }} searches an hour on schedule</p>
+  </div>
+  <small class="lg-upd">Updated {{ updated }} {{ tz }}</small>
+</div>
+
+<div class="kpis">
+  <div class="kpi"><span class="kv2">{{ span(hl.last_s) if hl.last_s is not none else "–" }}</span><span class="kl">since the last board search</span></div>
+  <div class="kpi"><span class="kv2">{{ "{:,}".format(kpi.hour_checks) }}</span><span class="kl">searches in the last hour</span></div>
+  <div class="kpi"><span class="kv2">{{ kpi.on_time }}<small>/{{ kpi.boards }}</small></span><span class="kl">boards on schedule</span></div>
+  <div class="kpi"><span class="kv2">{{ "{:,}".format(kpi.day_found) }}</span><span class="kl">new postings seen in 24 h, {{ kpi.day_matched }} for you</span></div>
+  <div class="kpi"><span class="kv2">{{ kpi.pushes }}</span><span class="kl">pushes to your phone in 24 h</span></div>
+  <div class="kpi"><span class="kv2">{{ kpi.ai }}</span><span class="kl">AI calls in 24 h{% if kpi.ai_bad %}, {{ kpi.ai_bad }} failed{% endif %}</span></div>
+</div>
+
+<div class="grid2 lg-over">
+  <div class="card lg-map">
+    <div class="cardhead">{{ ic.tile("clock", 18) }}<h3>The last 24 hours, minute by minute</h3></div>
+    {% if since %}
+    <div class="lg-grid" role="img" aria-label="One square per minute, newest hour first">
+      {% for h in grid %}<div class="lg-row"><span class="lg-h">{{ h.label }}</span><div class="lg-cells">{% for st, tip in h.cells %}<i class="{{ st }}"{% if tip %} title="{{ tip }}"{% endif %}></i>{% endfor %}</div></div>
+      {% endfor %}
+    </div>
+    <p class="lg-tip sub" aria-live="polite">Tap or hover a square to read that minute.</p>
+    <div class="lg-legend"><span><i class="ok"></i>searched</span><span><i class="match"></i>found a role for you</span><span><i class="fail"></i>a board did not answer</span><span><i class="quiet"></i>nothing searched</span><span><i class="none"></i>before the log began ({{ since_text }})</span></div>
+    {% else %}
+    <p class="sub">The search history starts with the next board search. Each minute Headstart searches at least one board becomes a square here.</p>
+    {% endif %}
+  </div>
+  <div>
+    <div class="card">
+      <div class="cardhead">{{ ic.tile("sources", 18) }}<h3>Just searched</h3></div>
+      <table class="lg-t">
+        {% for b in recent %}<tr><td class="lg-when">{{ b.last }}</td><td>{{ b.company }} <small class="dim">{{ b.source }}</small></td><td class="num dim">{{ b.last_count if b.last_count is not none else "–" }} open · {{ "%.1f"|format((b.last_ms or 0) / 1000) }} s</td></tr>
+        {% else %}<tr><td class="dim">No board has been searched yet.</td></tr>{% endfor %}
+      </table>
+    </div>
+    <div class="card">
+      <div class="cardhead">{{ ic.tile("system", 18) }}<h3>Checks</h3></div>
+      <ul class="lg-checks">
+        {% for st, name, detail in hl.checks %}<li class="{{ st }}"><span class="lg-mark" aria-hidden="true"></span><span><b>{{ name }}</b> <span class="vh">{{ {"ok": "ok", "note": "note", "warn": "attention", "bad": "problem"}[st] }}:</span> {{ detail }}</span></li>
+        {% endfor %}
+      </ul>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Interviews · {{ app_name() }}{% endblock %}
+{% import "_icons.html" as ic %}
+{% block main_class %}wide{% endblock %}
+{% block content %}
+<div class="phead">{{ ic.tile("interviews") }}<div class="ptext"><h1>Interviews</h1><p class="sub">Every interview, and a calendar your phone can subscribe to.</p></div></div>
+
+<div class="tabset" id="interviews">
+  <nav class="seg" aria-label="Interviews"><button data-tab="soon">{{ ic.i("interviews", 17) }}Coming up</button>{% if past %}<button data-tab="past">{{ ic.i("history", 17) }}Past</button>{% endif %}<button data-tab="calendar">{{ ic.i("today", 17) }}Phone calendar</button></nav>
+<section class="pane" data-pane="soon">
+<div class="board">
+{% for i in upcoming %}
+  <a class="row" href="/job/{{ i.job_id }}/prep"><span class="clock fresh" style="font-size:1.2rem">{{ KIND_SHORT.get(i.kind, "Talk") }}</span>
+    <span><span class="title">{{ i.company }} · {{ KIND_TEXT.get(i.kind, "Interview") }}</span><span class="sub">{{ i.when }}{% if i.with_whom %} · {{ i.with_whom }}{% endif %}{% if i.place %} · {{ i.place }}{% endif %}</span><span class="state go">prep sheet</span></span><span></span></a>
+{% else %}
+  <div class="empty">None scheduled. Add one from a job's page (Prep and interviews).</div>
+{% endfor %}
+</div>
+
+</section>
+<section class="pane" data-pane="past">
+{% if past %}
+<div class="board">
+{% for i in past %}
+  <a class="row" href="/job/{{ i.job_id }}/prep#iv{{ i.id }}"><span class="clock stale" style="font-size:1.2rem">{{ KIND_SHORT.get(i.kind, "Talk") }}</span>
+    <span><span class="title">{{ i.company }} · {{ KIND_TEXT.get(i.kind, "Interview") }}</span><span class="sub">{{ i.when }}</span>
+    <span class="state {{ 'go' if i.debrief else 'bad' }}">{{ ("debriefed" ~ (", " ~ i.rating ~ "/5" if i.rating else "")) if i.debrief else "write a debrief while it is fresh" }}</span></span><span></span></a>
+{% endfor %}
+</div>
+{% endif %}
+
+</section>
+<section class="pane" data-pane="calendar">
+<div class="card">
+  <p>Subscribe once and interviews, follow-up days and offer deadlines appear in your calendar app, updating on their own.</p>
+  <div class="kv"><span class="k">Calendar link</span><span class="v" id="feed">{{ webcal }}</span><button class="btn small ghost" type="button" data-copy="feed">Copy</button></div>
+  <p class="sub">iPhone: Settings → Calendar → Accounts → Add Account → Other → Add Subscribed Calendar, and paste the link. Google Calendar: Other calendars → From URL (use the http link: {{ feed }}). Your phone must be able to reach the Headstart computer (home Wi-Fi or Tailscale).</p>
+  <p class="sub">Anyone with this link can read the calendar, so keep it private. <form method="post" action="/interviews/feed/rotate" style="display:inline" data-confirm="Make a new link? The old one stops working and you will need to subscribe again."><button class="link">Make a new link</button></form></p>
+</div>
+</section>
+</div>
+{% endblock %}

@@ -1,0 +1,16 @@
+{% macro tools(c, compact=False) %}
+<div class="tools-grid">
+{% for cat in ["email", "chat", "meetings", "laptops"] %}{% set t = c.tools[cat] %}
+  <div class="toolrow">
+    <span class="k">{{ CAT_TEXT[cat] }}</span>
+    {% if t.best %}
+      <span class="v"><b>{{ t.best.value }}</b>{% if t.matches_pref %} <span class="pref">your pick</span>{% endif %}
+        <small class="src {{ t.best.source }}">{{ SOURCE_TEXT[t.best.source] }}{% if t.best.strength != "strong" and t.best.source != "you" %}, {{ t.best.strength }}{% endif %}</small>
+        {% if not compact %}<br><small class="dim">{{ t.best.evidence }}</small>{% endif %}</span>
+    {% else %}
+      <span class="v dim">unknown</span>
+    {% endif %}
+  </div>
+{% endfor %}
+</div>
+{% endmacro %}

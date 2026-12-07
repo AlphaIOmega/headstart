@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Pay · {{ app_name() }}{% endblock %}
+{% import "_icons.html" as ic %}
+{% block main_class %}wide{% endblock %}
+{% block content %}
+<div class="phead">{{ ic.tile("pay") }}<div class="ptext"><h1>Pay and offers</h1><p class="sub">What the roles you want post, and how your offers compare.</p></div></div>
+
+<div class="tabset" id="pay">
+  <nav class="seg" aria-label="Pay and offers"><button data-tab="market">{{ ic.i("insights", 17) }}Market</button><button data-tab="offers">{{ ic.i("pay", 17) }}Offers</button></nav>
+<section class="pane" data-pane="market">
+<p class="sub">From {{ market.n }} core-title postings Headstart has seen with a pay range, wherever they were (not just your areas). Midpoint of each posted range. {% if market.ote_share is not none %}{{ market.ote_share }}% of them state on-target earnings (base plus commission), not base salary, so compare like with like.{% endif %}</p>
+<div class="scroll">
+<table>
+  <tr><th>Where</th><th>Level</th><th class="num">Postings</th><th class="num">25th</th><th class="num">Median</th><th class="num">75th</th><th class="num">Typical range</th><th class="num">OTE</th></tr>
+  {% for r in market.rows if r.n >= 3 %}
+  <tr><td>{{ r.where }}</td><td>{{ r.level }}</td><td class="num">{{ r.n }}</td><td class="num">{{ r.p25|money }}</td><td class="num"><b>{{ r.median|money }}</b></td><td class="num">{{ r.p75|money }}</td><td class="num dim">{{ r.min_median|money }}–{{ r.max_median|money }}</td><td class="num dim">{{ r.ote_share }}%</td></tr>
+  {% else %}<tr><td colspan="8" class="dim">Not enough postings with pay ranges yet.</td></tr>
+  {% endfor %}
+</table>
+</div>
+<p class="sub">{% if sal.ask_low and sal.ask_high %}You state {{ sal.ask_low|money }}–{{ sal.ask_high|money }} on forms{% else %}You have set no pay range to state on forms{% endif %}{% if sal.floor %}; your floor is {{ sal.floor|money }}{% endif %}. Company Glassdoor salaries appear on each company's page once you paste them.</p>
+
+</section>
+<section class="pane" data-pane="offers">
+{% if offers %}
+<div class="scroll">
+<table>
+  <tr><th>Company</th><th class="num">Base</th><th class="num">Variable</th><th class="num">Equity / yr</th><th class="num">Benefits / yr</th><th class="num">Every year</th><th class="num">First year</th><th class="num">At home prices</th><th>Deadline</th></tr>
+  {% for o in offers %}
+  <tr><td><a href="/pay/offer/{{ o.id }}">{{ o.company }}</a><br><small class="dim">{{ o.title or "" }}</small></td>
+      <td class="num">{{ o.base|money }}</td><td class="num">{{ o.variable|money if o.variable else "–" }}{% if o.variable_share %}<br><small class="dim">{{ 100 - o.variable_share }}/{{ o.variable_share }}</small>{% endif %}</td>
+      <td class="num">{{ o.equity_year|money if o.equity_year else "–" }}</td><td class="num">{{ o.benefits_year|money if o.benefits_year else "–" }}</td>
+      <td class="num"><b>{{ o.ongoing|money }}</b></td><td class="num">{{ o.first_year|money }}</td><td class="num">{{ o.adjusted|money if o.adjusted else "–" }}</td><td>{{ o.deadline or "" }}</td></tr>
+  {% endfor %}
+</table>
+</div>
+{% endif %}
+<details class="card" {{ "open" if not offers }}>
+  <summary><b>Add an offer</b></summary>
+  {% set o = {} %}{% include "_offerform.html" %}
+</details>
+</section>
+</div>
+{% endblock %}

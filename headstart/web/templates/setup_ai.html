@@ -1,0 +1,113 @@
+{% extends "setup_base.html" %}
+{% block step %}
+<h1>Connect an AI</h1>
+<p class="sub">{{ app_name() }} does the watching and checking itself, and uses an AI model for the reading and writing: scoring a posting against your history, drafting, and fact-checking the draft. Pick whichever you already have. You can change it later from Settings.</p>
+{% if current != "none" %}<div class="alert good" role="status">Connected: <b>{{ providers[current].name }}</b>. The Ask page is called "Ask {{ label }}".</div>{% endif %}
+
+<div id="ai" data-current="{{ current }}">
+  {% for kind, heading, blurb in [("plan", "A subscription you already pay for", "No extra bill. Uses that company's own command-line tool, signed in as you."), ("api", "An API key", "Pay for what you use. Usually cents per role; set a daily cap below."), ("local", "A model on this computer", "Free and private. Needs a recent computer, and weaker models write weaker drafts.")] %}
+  <h2>{{ heading }}</h2>
+  <p class="sub small" style="margin:-.4rem 0 .6rem">{{ blurb }}</p>
+  <div class="wiz-choices">
+    {% for key, p in providers.items() if p.kind == kind %}
+    <label class="wiz-choice"><input type="radio" name="engine" value="{{ key }}" {{ "checked" if key == current }}>
+      <span class="wiz-choice-t">{{ p.name }}{% if p.experimental %} <span class="chip">not tested</span>{% endif %}</span>
+      <span class="wiz-choice-s">{{ p.blurb }}</span>
+      <span class="wiz-choice-l">Shows as "Ask {{ p.label }}"</span></label>
+    {% endfor %}
+  </div>
+  {% endfor %}
+
+  <div class="card" id="ai-panel" hidden>
+    <div data-for="claude_code" hidden>
+      <h3>Claude plan</h3>
+      <ol class="wiz-list"><li>Install Claude Code from <a href="https://claude.com/claude-code" target="_blank" rel="noopener">claude.com/claude-code</a>.</li>
+      <li>Open a terminal, run <code>claude</code>, type <code>/login</code> and sign in with your Claude account.</li>
+      <li>Come back here and press Test connection.</li></ol>
+    </div>
+    <div data-for="codex_cli" hidden>
+      <h3>ChatGPT plan</h3>
+      <ol class="wiz-list"><li>Install OpenAI's Codex command-line tool (see OpenAI's Codex documentation for the install command).</li>
+      <li>Open a terminal, run <code>codex login</code> and choose to sign in with your ChatGPT account.</li>
+      <li>Come back here and press Test connection.</li></ol>
+      <p class="sub small">This connection was written from OpenAI's documentation and has not been run against the real tool. The test below and the trial at the last step will tell you whether it works on your computer. If it does not, an OpenAI API key does the same job.</p>
+    </div>
+    <div data-for="gemini_cli" hidden>
+      <h3>Google account</h3>
+      <ol class="wiz-list"><li>Install Google's Gemini command-line tool (see Google's Gemini CLI documentation for the install command).</li>
+      <li>Open a terminal, run <code>gemini</code> once and sign in with your Google account.</li>
+      <li>Come back here and press Test connection.</li></ol>
+      <p class="sub small">This connection was written from Google's documentation and has not been run against the real tool. The test below and the trial at the last step will tell you whether it works on your computer. If it does not, a Gemini API key does the same job.</p>
+    </div>
+    {% for key, p in providers.items() if p.kind == "api" %}
+    <div data-for="{{ key }}" hidden>
+      <h3>{{ p.name }}</h3>
+      <ol class="wiz-list"><li>Create a key at <a href="{{ p.key_url }}" target="_blank" rel="noopener">{{ p.key_url.split("//")[1] }}</a>. You will need a payment method on that account.</li>
+      <li>Paste it here. It is saved in a private settings file on this computer and sent only to {{ p.name.split(" ")[0] }}.</li></ol>
+    </div>
+    {% endfor %}
+    <div data-for="ollama" hidden>
+      <h3>Ollama</h3>
+      <ol class="wiz-list"><li>Install Ollama from <a href="https://ollama.com" target="_blank" rel="noopener">ollama.com</a> and start it.</li>
+      <li>Download a model in a terminal, for example <code>ollama pull</code> followed by a model name from Ollama's library. Pick the largest one your computer runs comfortably: small models often fail the fact-check or invent details.</li>
+      <li>Press Test connection.</li></ol>
+    </div>
+    <div data-for="lmstudio" hidden>
+      <h3>LM Studio</h3>
+      <ol class="wiz-list"><li>In LM Studio, download a model and load it with a context length of at least 16,000 tokens.</li>
+      <li>Open the Developer tab and start the local server.</li>
+      <li>Press Test connection.</li></ol>
+    </div>
+
+    <div id="ai-key" hidden>
+      <label for="api_key">API key</label>
+      <input id="api_key" type="password" autocomplete="off" spellcheck="false" placeholder="{{ key_mask or 'paste the key' }}">
+      {% if key_mask %}<p class="sub small" style="margin:.3rem 0 0">A key is saved ({{ key_mask }}). Leave this blank to keep it.</p>{% endif %}
+    </div>
+    <div id="ai-base" hidden>
+      <label for="base_url">Address of the local server</label>
+      <input id="base_url" type="text" value="{{ base_url }}" autocapitalize="none" spellcheck="false">
+    </div>
+    <div class="actions"><button class="btn small" type="button" id="ai-test">Test connection</button><small id="ai-status" role="status"></small></div>
+
+    <div id="ai-models" hidden>
+      <h3>Which model does what</h3>
+      <p class="sub small">{{ app_name() }} uses three strengths. A quick, cheap model scores every new posting; the strongest writes your resume and letter. If you only have one model, pick it for all three.</p>
+      <div class="inline">
+        {% for t, text in [("fast", "Quick: scoring new roles"), ("balanced", "Middle: fact-checks, answers"), ("strong", "Strongest: resumes, letters")] %}
+        <div style="flex:1;min-width:11rem"><label for="tier-{{ t }}">{{ text }}</label><select id="tier-{{ t }}" data-tier="{{ t }}"></select></div>
+        {% endfor %}
+      </div>
+      <div id="ai-cost" hidden>
+        <h3>Cost</h3>
+        <p class="sub small">Prices are US dollars per million tokens, from the provider's price page. With them filled in, {{ app_name() }} shows what each call cost and can stop for the day at a cap. Leave them blank and it shows token counts only.</p>
+        <div id="ai-prices"></div>
+        <div class="inline">
+          <div style="flex:1;min-width:11rem"><label for="spend_cap">Stop AI work for the day after spending ($)</label><input id="spend_cap" type="number" min="0" step="0.5" value="{{ spend_cap or '' }}" placeholder="no cap"></div>
+          <div style="flex:1;min-width:11rem"><label for="call_cap">…or after this many AI calls</label><input id="call_cap" type="number" min="10" max="5000" value="{{ call_cap }}"></div>
+        </div>
+      </div>
+      <label for="ai-label">What to call it on the Ask page (optional)</label>
+      <input id="ai-label" type="text" maxlength="24" value="{{ custom_label }}" placeholder="leave blank for the usual name">
+      <div class="actions"><button class="btn" type="button" id="ai-save">Save this connection and continue</button><small id="ai-save-status" role="status"></small></div>
+    </div>
+  </div>
+
+  {% if current != "none" %}
+  <details class="card" id="ai-tasks">
+    <summary><b>Choose the strength for each kind of task</b> <span class="sub small">optional</span></summary>
+    <p class="sub small">Quick is cheapest and fastest; Strongest writes best. The defaults suit most people.</p>
+    {% for g in groups %}
+    <div class="wiz-row"><div><b>{{ g.title }}</b><div class="sub small">{{ g.blurb }}</div></div>
+      <select data-group="{{ g.title }}" aria-label="{{ g.title }}">
+        {% if g.tier == "mixed" %}<option value="" selected>Mixed (leave as is)</option>{% endif %}
+        <option value="fast" {{ "selected" if g.tier == "fast" }}>Quick</option><option value="balanced" {{ "selected" if g.tier == "balanced" }}>Middle</option><option value="strong" {{ "selected" if g.tier == "strong" }}>Strongest</option>
+      </select></div>
+    {% endfor %}
+    <div class="actions"><button class="btn small" type="button" id="ai-tasks-save">Save these choices</button><small id="ai-tasks-status" role="status"></small></div>
+  </details>
+  <div class="actions"><a class="btn ghost" href="/setup/history">Continue</a></div>
+  {% endif %}
+</div>
+<script type="application/json" id="ai-data">{{ {"providers": providers, "current": current, "tiers": tiers, "prices": prices, "default_prices": default_prices}|tojson }}</script>
+{% endblock %}

@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}Sources · {{ app_name() }}{% endblock %}
+{% import "_icons.html" as ic %}
+{% block main_class %}wide{% endblock %}
+{% block content %}
+<div class="phead">{{ ic.tile("sources") }}<div class="ptext"><h1>Sources</h1><p class="sub">Where roles come from: boards watched, suggestions, and roles you add yourself.</p></div></div>
+
+<div class="tabset" id="sources">
+  <nav class="seg" aria-label="Sources"><button data-tab="add">{{ ic.i("inbox", 17) }}Add a role</button><button data-tab="watch">{{ ic.i("companies", 17) }}Watch a company</button><button data-tab="suggestions">{{ ic.i("spark", 17) }}Suggestions</button><button data-tab="boards">{{ ic.i("sources", 17) }}Boards</button>{% if unresolved %}<a class="segl" href="/careers">{{ ic.i("pin", 17) }}Careers pages<span class="badge">{{ unresolved|length }}</span></a>{% endif %}</nav>
+<section class="pane" data-pane="add">
+<form method="post" action="/sources/job" class="card">
+  <label for="url">Link to the posting</label>
+  <input id="url" type="url" name="url" placeholder="https://job-boards.greenhouse.io/…  or a LinkedIn link">
+  <p class="sub" style="margin:.4rem 0 0">Greenhouse, Lever, Ashby, SmartRecruiters, Workday, Rippling and BambooHR links are read automatically. For anything else (LinkedIn, Indeed, a company's own site), fill in the rest:</p>
+  <div class="inline">
+    <div style="flex:1;min-width:9rem"><label for="company">Company</label><input id="company" type="text" name="company"></div>
+    <div style="flex:1;min-width:9rem"><label for="title">Title</label><input id="title" type="text" name="title"></div>
+    <div style="flex:1;min-width:9rem"><label for="location">Location</label><input id="location" type="text" name="location"></div>
+  </div>
+  <label for="description">Paste the job description</label>
+  <textarea id="description" name="description"></textarea>
+  <div class="actions"><button class="btn small" type="submit">Add and score it</button></div>
+</form>
+
+</section>
+<section class="pane" data-pane="watch">
+<form method="post" action="/sources/company" class="card">
+  <div class="inline">
+    <div style="flex:2;min-width:10rem"><label for="name">Company name</label><input id="name" type="text" name="name" required></div>
+    <div style="flex:2;min-width:10rem"><label for="where">Website or careers page</label><input id="where" type="text" name="where" placeholder="example.com"></div>
+    <div style="flex:1;min-width:7rem"><label for="tier">Check every</label>
+      <select id="tier" name="tier"><option value="hot">3 minutes</option><option value="normal" selected>8 minutes</option><option value="slow">30 minutes</option></select></div>
+  </div>
+  <div class="actions"><button class="btn small" type="submit">Find its job board</button><small>Takes a few seconds.</small></div>
+</form>
+
+</section>
+<section class="pane" data-pane="suggestions">
+<div class="actions">
+  <form method="post" action="/sources/suggest"><input type="hidden" name="how" value="seed"><button class="btn small ghost">Suggest from the starter packs</button></form>
+  <form method="post" action="/sources/suggest"><input type="hidden" name="how" value="ai"><button class="btn small ghost">Ask the AI for more like my best matches</button></form>
+</div>
+{% for sg in suggestions %}
+<div class="card">
+  <p style="margin:0"><b>{{ sg.company }}</b>{% if sg.domain %} <small class="dim">{{ sg.domain }}</small>{% endif %}{% if sg.sector %} <small>· {{ sg.sector }}</small>{% endif %}</p>
+  <p class="sub" style="margin:.2rem 0">{{ sg.reason }}</p>
+  <div class="actions" style="margin:.3rem 0 0">
+    {% if sg.kind == "board_dead" %}
+      <form method="post" action="/sources/remove" data-confirm="Stop watching {{ sg.company }}?"><input type="hidden" name="name" value="{{ sg.company }}"><button class="btn small">Stop watching</button></form>
+    {% elif sg.kind == "board_move" %}
+      <form method="post" action="/suggestions/{{ sg.id }}/accept"><button class="btn small">Switch to the new board</button></form>
+    {% else %}
+      <form method="post" action="/suggestions/{{ sg.id }}/accept" class="inline"><select name="tier" style="width:auto"><option value="hot">every 3 min</option><option value="normal" selected>every 8 min</option><option value="slow">every 30 min</option></select><button class="btn small">Find its board and watch it</button></form>
+    {% endif %}
+    <form method="post" action="/suggestions/{{ sg.id }}/dismiss"><button class="btn small ghost">No thanks</button></form>
+  </div>
+</div>
+{% else %}
+<p class="sub">No open suggestions. Boards that die or move also show up here.</p>
+{% endfor %}
+
+</section>
+<section class="pane" data-pane="boards">
+<div class="actions">
+  <form method="post" action="/sources/scan"><button class="btn small ghost" type="submit">Scan all now</button></form>
+  <form method="post" action="/sources/test-push"><button class="btn small ghost" type="submit">Send a test push</button></form>
+</div>
+<div class="scroll">
+<table>
+  <tr><th>Company</th><th>Board</th><th>Every</th><th class="num">Open jobs</th><th class="num">Matched</th><th>Last checked</th><th>Problem</th></tr>
+  {% for b in boards %}
+  <tr>
+    <td>{{ b.company }}</td>
+    <td class="dim">{{ b.source }}</td>
+    <td class="dim">{{ {"hot": "3 min", "normal": "8 min", "slow": "30 min"}.get(b.tier, b.tier) }}</td>
+    <td class="num">{{ b.last_count if b.last_count is not none else "–" }}</td>
+    <td class="num">{{ matched.get(b.key, "") }}</td>
+    <td class="dim">{% if b.last_ok_at %}{{ b.last_ok_at|clock }} ago{% else %}not yet{% endif %}</td>
+    <td style="color:var(--bad)">{% if b.failures %}{{ b.failures }} failed: {{ b.last_error }}{% endif %}</td>
+  </tr>
+  {% endfor %}
+</table>
+</div>
+
+</section>
+</div>
+{% endblock %}

@@ -1,0 +1,52 @@
+{% extends "setup_base.html" %}
+{% block step %}
+<h1>Try it</h1>
+<p class="sub">Before {{ app_name() }} starts working for you, run one made-up posting through the whole chain on {{ label if connected else "your AI" }}: score it against your career bank, draft a resume and letter, and fact-check the draft. This is the proof that your connection can do the job.</p>
+
+{% if todo %}<div class="alert bad">Still needed first: {% for t in todo %}<a href="/setup/{{ t.key }}">{{ t.label }}</a>{{ ", " if not loop.last }}{% endfor %}.</div>{% endif %}
+{% if experimental %}<div class="alert warn">This kind of connection has not been tested by the people who built {{ app_name() }}, so the trial below matters more than usual. If it fails, an API key for the same provider does the same job.</div>{% endif %}
+
+<div class="card" id="trial" data-state="{{ state.state if state else '' }}">
+  <div class="wiz-busy" id="trial-busy" role="status" {% if not (state and state.state == "running") %}hidden{% endif %}><span class="wiz-spin" aria-hidden="true"></span><span id="trial-busy-text">Running the trial. Scoring takes seconds; drafting can take a minute or two, longer on a model running on this computer.</span></div>
+  {% if state and state.state == "failed" %}<div class="alert bad">The trial stopped: {{ state.error }}</div>{% endif %}
+  {% if trial %}
+  <div class="wiz-steps">
+    {% for name, title in [("score", "Score a posting"), ("draft", "Draft a resume and letter"), ("verify", "Fact-check the draft")] %}
+    {% set s = (trial.steps | selectattr("name", "equalto", name) | list | first) %}
+    <div class="wiz-trial {{ 'ok' if s and s.ok else ('bad' if s else 'skip') }}">
+      <span class="wiz-n" aria-hidden="true">{{ "✓" if s and s.ok else ("✕" if s else "–") }}</span>
+      <div><b>{{ title }}</b>{% if s %} <span class="sub small">{{ s.seconds }} s</span>{% endif %}
+        <div class="sub small">{{ s.detail if s else "Not run, because the step before it failed." }}</div></div>
+    </div>
+    {% endfor %}
+  </div>
+  <p class="sub small">{% if kind == "plan" %}Runs on your subscription, so there is no per-use charge{% if trial.cost %} (at API prices these three steps would have been about ${{ "%.2f"|format(trial.cost) }}){% endif %}. Heavy days can reach the plan's usage limit; {{ app_name() }} then pauses and retries.{% elif trial.cost is not none %}The three steps cost ${{ "%.3f"|format(trial.cost) }} at the prices you entered, so expect about that per role drafted (scoring alone, which runs for every matching posting, is the small part).{% elif kind == "api" %}Used {{ "{:,}".format(trial.tokens[0]) }} tokens in and {{ "{:,}".format(trial.tokens[1]) }} out. Enter your provider's prices at step 2 to see this in dollars.{% elif kind == "local" %}Runs on this computer at no charge.{% endif %}</p>
+  {% if trial.ok %}
+  <div class="alert good" role="status">All three steps worked. <a href="/job/{{ trial.job_id }}">Open the sample packet</a> to see what a drafted application looks like, flags and all.</div>
+  {% if not trial.gap_seen %}<div class="alert warn">The sample asked for a licence that does not exist, and this model did not report it as missing. Treat its fit scores as rough, and read the "gaps" on each role yourself.</div>{% endif %}
+  {% else %}
+  <div class="alert bad">The trial did not get all the way through. {{ app_name() }} will still find roles and push them to your phone, but it cannot draft for you until this works. Things to try: a stronger model at step 2, or a different connection. Anything the AI cannot check is always held for you to read, never sent on.</div>
+  {% endif %}
+  {% endif %}
+  <div class="actions">
+    <form method="post" action="/setup/finish/trial"><button class="btn {{ 'ghost' if trial and trial.ok }} small" type="submit" {{ "disabled" if todo or (state and state.state == "running") }}>{{ "Run the trial again" if trial else "Run the trial" }}</button></form>
+    {% if trial %}<form method="post" action="/setup/finish/trial/clear"><button class="btn small ghost" type="submit">Remove the sample</button></form>{% endif %}
+  </div>
+</div>
+
+<h2>Where things stand</h2>
+<div class="card">
+  <div class="wiz-row"><span>Career bank</span><b>{{ summary.entries }} lines drafts can cite</b></div>
+  <div class="wiz-row"><span>Job titles</span><b>{{ summary.titles }}</b></div>
+  <div class="wiz-row"><span>Companies watched</span><b>{{ summary.boards }} with a readable job board{% if summary.companies > summary.boards %}, {{ summary.companies - summary.boards }} to check by hand{% endif %}</b></div>
+  <div class="wiz-row"><span>Phone pushes</span><b>{{ "topic set" if summary.topic else "no topic" }}</b></div>
+  <div class="wiz-row"><span>Runs in the background</span><b>{% if service.app %}{% if service.running %}yes, in the {{ app_name() }} app (tray icon){% else %}open the {{ app_name() }} app{% endif %}{% elif service.running %}yes{% elif service.installed %}installed but not running: <code>headstart service start</code>{% else %}not yet: run <code>headstart service install</code> in the {{ app_name() }} folder{% endif %}</b></div>
+  {% if blanks %}<p class="sub small" style="margin:.6rem 0 0">Form answers you left blank, so those fields are left for you on each application: {{ blanks|join("; ") }}. <a href="/setup/answers">Fill them in</a>.</p>{% endif %}
+  {% if summary.boards == 0 %}<p class="sub small" style="margin:.6rem 0 0">No job boards are being read yet, so nothing will reach your phone. <a href="/setup/companies">Add companies</a>.</p>{% endif %}
+</div>
+
+<form method="post" action="/setup/finish" class="actions">
+  <button class="btn" type="submit" {{ "disabled" if todo }}>{{ "Start watching" if not wiz_done else "Done" }}</button>
+  <small>{% if not wiz_done %}{{ app_name() }} reads your companies' boards straight away. Roles already open are listed quietly; only new ones push.{% endif %}</small>
+</form>
+{% endblock %}

@@ -1,0 +1,44 @@
+{% macro row(job, state="", state_class="", href=None) %}
+{% set ts = job.fresh_at or job.posted_at or job.first_seen_at %}
+<a class="row {{ 'hot' if ts|age_class == 'fresh' and job.status not in ('applied', 'closed', 'skipped', 'filtered') }}" href="{{ href or '/job/' ~ job.id }}">
+  <span class="clock {{ ts|age_class }}" data-ts="{{ ts }}">{{ ts|clock }}</span>
+  <span>
+    <span class="title">{{ job.title }}</span>
+    <span class="sub">{{ job.company }} · {{ job.location or "location not stated" }}{% if job.comp_max %} · {{ job.comp_min|money }}–{{ job.comp_max|money }}{% endif %}</span>
+    {% if state %}<span class="state {{ state_class }}">{{ state }}</span>{% endif %}
+  </span>
+  <span class="fit {{ 'hi' if (job.fit_score or 0) >= 75 else ('lo' if (job.fit_score or 0) < 60) }}">{{ job.fit_score if job.fit_score is not none else "" }}</span>
+</a>
+{% endmacro %}
+
+{% macro item(it, editable, bullet=False) %}
+{% set blocked = it.flags|selectattr("level", "equalto", "block")|list %}
+<div class="item {{ 'bullet' if bullet }} {{ 'blocked' if blocked else ('flagged' if it.flags) }}" data-key="{{ it.key }}">
+  <p class="text">{{ it.text }}</p>
+  <div class="tools">
+    {% if editable %}<button class="link edit" type="button">Edit</button>{% endif %}
+    {% if it.verdict and it.verdict != "supported" and it.flags %}<span class="verdict">{{ it.verdict }}</span>{% endif %}
+    {% if it.sources %}
+    <details><summary>{{ it.sources|length }} source{{ "s" if it.sources|length != 1 }} from your career bank</summary>
+      <div class="srcs">{% for s in it.sources %}<div><code>{{ s.id }}</code><br>{{ s.text }}</div>{% endfor %}</div>
+    </details>
+    {% endif %}
+  </div>
+  {% for f in it.flags %}
+  <div class="flag {{ f.level }}">
+    <span class="why">{{ f.message[0]|upper }}{{ f.message[1:] }}</span>
+    {% if editable %}
+    <span class="do">
+      <button class="link confirm" type="button">It's true: use it in this packet only</button>
+      {% if f.kind in ("unsupported", "stretch", "number", "borrowed") %}<button class="link confirm" type="button" data-save="1">It's true: use it here and save it for future drafts</button>{% endif %}
+    </span>
+    <small class="dohelp">Either one clears this flag. <b>This packet only</b> vouches for the line here and nowhere else, so future drafts won't know it and the same claim gets flagged again.{% if f.kind in ("unsupported", "stretch", "number", "borrowed") %} <b>Save it</b> also adds the line to your career bank as a fact you confirmed, so later drafts can use it without a flag.{% endif %} If it isn't true, use Edit instead.</small>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% endmacro %}
+
+{% macro kv(label, value, id=None) %}
+<div class="kv"><span class="k">{{ label }}</span><span class="v" {% if id %}id="{{ id }}"{% endif %}>{{ value }}</span><button class="btn small ghost" type="button" data-copy="{{ id or '' }}">Copy</button></div>
+{% endmacro %}

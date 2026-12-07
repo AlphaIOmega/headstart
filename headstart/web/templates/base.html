@@ -1,0 +1,33 @@
+<!doctype html>
+{% set ui = ui() %}{% set th = THEMES_BY_KEY.get(ui.theme) %}
+<html lang="en" data-theme="{{ ui.theme }}" class="{{ 'themed' if ui.theme != 'classic' }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+{% if ui.theme == "classic" %}<meta name="theme-color" content="#eef1f5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1420" media="(prefers-color-scheme: dark)">{% else %}<meta name="theme-color" content="{{ th.chrome }}">{% endif %}
+<title>{% block title %}{{ app_name() }}{% endblock %}</title>
+<script>document.documentElement.classList.add("js")</script>
+<link rel="stylesheet" href="/static/app.css?{{ static_v }}">
+<link rel="stylesheet" href="/static/layout.css?{{ static_v }}">
+<link rel="stylesheet" href="/static/themes.css?{{ static_v }}">
+</head>
+<body data-motion="{{ 1 if ui.motion else 0 }}">
+{% import "_icons.html" as ic %}
+{% include "_themebg.html" %}
+{% set links = [("today", "/today", "Today", "today"), ("inbox", "/", "Inbox", "inbox"), ("pipeline", "/pipeline", "Pipeline", "pipeline"), ("gaps", "/gaps", "Gaps", "gaps"), ("insights", "/insights", "Insights", "insights"), ("more", "/more", "More", "more")] %}
+{% set main_navs = ["today", "inbox", "pipeline", "gaps", "insights"] %}
+<header class="top">
+  <a class="brand" href="/today"><span class="brandmark" aria-hidden="true">{{ app_name()[:1] }}</span>{{ app_name() }}</a>
+  {% set hs_ready = setup_done() %}
+  {% if hs_ready %}<nav aria-label="Main">{% for key, href, label, icon in links %}<a href="{{ href }}" class="{{ 'on' if nav == key or (key == 'more' and nav not in main_navs) }}" {{ 'aria-current="page"' if nav == key }}>{{ ic.i(icon, 18) }}<span>{{ label }}</span></a>{% endfor %}</nav>{% endif %}
+</header>
+{% for a in alerts %}<div class="alert {{ a.level }}">{{ a.text }}</div>{% endfor %}
+{% if msg is defined and msg %}<div class="alert good" role="status">{{ msg }}</div>{% endif %}
+<main class="{% block main_class %}{% endblock %}">{% block content %}{% endblock %}</main>
+{% if hs_ready %}<nav class="tabs" aria-label="Main">{% for key, href, label, icon in links if key != "gaps" %}<a href="{{ href }}" class="{{ 'on' if nav == key or (key == 'more' and nav not in main_navs[:3] + ['insights']) }}">{{ ic.i(icon, 23) }}<span>{{ label }}</span></a>{% endfor %}</nav>{% endif %}
+<script src="/static/app.js?{{ static_v }}"></script>
+<script src="/static/more.js?{{ static_v }}"></script>
+<script src="/static/ask.js?{{ static_v }}"></script>
+</body>
+</html>

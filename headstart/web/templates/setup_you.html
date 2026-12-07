@@ -1,0 +1,35 @@
+{% extends "setup_base.html" %}
+{% block step %}
+<h1>Let's set {{ app_name() }} up for you</h1>
+<p class="sub">{{ app_name() }} watches company job boards for the roles you want, tells your phone within minutes of a posting, drafts a resume and cover letter from facts you have confirmed, and fills in the application form. It stops there: you read everything and you press Submit.</p>
+<div class="card wiz-note">
+  <b>What it will never do</b>
+  <ul class="wiz-list">
+    <li>Submit an application, create an account or answer a demographic question for you.</li>
+    <li>Sign in to LinkedIn or read LinkedIn pages. You hand it your profile yourself, two steps from now.</li>
+    <li>Write a fact about you that is not in your own documents. Anything it cannot back up is held for you to check.</li>
+  </ul>
+  <p class="sub small" style="margin:.5rem 0 0">Everything you enter stays on this computer, apart from what is sent to the AI you connect in the next step.</p>
+</div>
+<form method="post" action="/setup/you" class="card">
+  <div class="inline">
+    <div style="flex:2;min-width:12rem"><label for="name">Your name, as it should appear on a resume</label><input id="name" name="name" type="text" value="{{ ident.name or '' }}" required autocomplete="name"></div>
+    <div style="flex:2;min-width:12rem"><label for="location">City and state</label><input id="location" name="location" type="text" value="{{ ident.location or '' }}" placeholder="Denver, CO" autocomplete="address-level2"></div>
+  </div>
+  <div class="inline">
+    <div style="flex:2;min-width:12rem"><label for="email">Email</label><input id="email" name="email" type="email" value="{{ ident.email or '' }}" autocomplete="email"></div>
+    <div style="flex:1;min-width:9rem"><label for="phone">Phone</label><input id="phone" name="phone" type="tel" value="{{ ident.phone or '' }}" autocomplete="tel"></div>
+  </div>
+  <label for="linkedin">Your LinkedIn profile address</label>
+  <input id="linkedin" name="linkedin" type="text" value="{{ ident.linkedin or '' }}" placeholder="linkedin.com/in/your-name" inputmode="url" autocapitalize="none">
+  <p class="sub small" style="margin:.35rem 0 0">Paste it now and {{ app_name() }} will walk you through bringing your profile in at step 3, then fill in your history for you to correct. Leave it blank if you have no profile.</p>
+  <div class="inline">
+    <div style="flex:1;min-width:10rem"><label for="website">Website or portfolio (optional)</label><input id="website" name="website" type="text" value="{{ ident.website or '' }}" autocapitalize="none"></div>
+    <div style="flex:1;min-width:10rem"><label for="github">GitHub (optional)</label><input id="github" name="github" type="text" value="{{ ident.github or '' }}" autocapitalize="none"></div>
+  </div>
+  <label for="wants">In a sentence or two, what kind of job are you looking for?</label>
+  <textarea id="wants" name="wants" rows="3" placeholder="For example: a staff accountant role at a mid-size company, remote or in the Denver area. I have five years in accounts payable and want to move into general ledger work.">{{ wants }}</textarea>
+  <p class="sub small" style="margin:.35rem 0 0">Your own words. The AI uses this to suggest job titles at step 5, and you can change every one of them.</p>
+  <div class="actions"><button class="btn" type="submit">Save and continue</button></div>
+</form>
+{% endblock %}

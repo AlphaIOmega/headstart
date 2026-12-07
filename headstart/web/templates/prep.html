@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% import "_icons.html" as ic %}
+{% block title %}Prep · {{ job.company }}{% endblock %}
+{% block main_class %}wide{% endblock %}
+{% block content %}
+<div class="phead">{{ ic.tile("interviews") }}<div class="ptext"><h1>Prep and interviews</h1><p class="sub"><a href="/job/{{ job.id }}">{{ job.title }} · {{ job.company }}</a></p></div>
+  <div class="pact"><a class="btn small ghost" href="/stories">{{ ic.i("stories", 17) }} Story bank ({{ stories|length }})</a></div></div>
+<div class="tabset" id="prep" data-default="{{ 'sheet' if prep else 'interviews' }}">
+  <nav class="seg" aria-label="Prep">
+    <button data-tab="interviews">{{ ic.i("interviews", 17) }}Interviews{% if interviews %}<span class="badge">{{ interviews|length }}</span>{% endif %}</button>
+    <button data-tab="sheet">{{ ic.i("doc", 17) }}Prep sheet</button>
+    <button data-tab="practice">{{ ic.i("chat", 17) }}Practice</button>
+  </nav>
+<section class="pane" data-pane="interviews">
+<div class="grid2"><div>
+{% for i in interviews %}
+<div class="card" id="iv{{ i.id }}">
+  <p style="margin:0"><b>{{ KIND_TEXT.get(i.kind, "Interview") }}</b> · {{ i.when }} · {{ i.minutes }} min{% if i.with_whom %} · {{ i.with_whom }}{% endif %}</p>
+  {% if i.place %}<p class="sub" style="margin:.2rem 0">{{ i.place }}</p>{% endif %}
+  {% if i.notes %}<p class="sub" style="margin:.2rem 0">{{ i.notes }}</p>{% endif %}
+  <details {{ "open" if not i.debrief and i.starts_at < now_iso() }}><summary class="sub">Debrief{% if i.debrief %} (saved{% if i.rating %}, {{ i.rating }}/5{% endif %}){% endif %}</summary>
+    <form method="post" action="/interviews/{{ i.id }}/debrief">
+      <label>How did it go? What did they care about? What would you say differently?</label>
+      <textarea name="debrief">{{ i.debrief or "" }}</textarea>
+      <label>Questions they asked (one per line)</label>
+      <textarea name="asked">{{ (i.asked or [])|join("\n") }}</textarea>
+      <label>Gut feel, 1 to 5</label>
+      <select name="rating" style="width:6rem"><option value=""></option>{% for n in range(1, 6) %}<option {{ "selected" if i.rating == n }}>{{ n }}</option>{% endfor %}</select>
+      <div class="actions"><button class="btn small">Save debrief</button></div>
+    </form>
+  </details>
+  <div class="thanks" data-iv="{{ i.id }}">
+    {% set t = thanks.get(i.id) %}
+    {% if t %}
+      <div class="kv"><span class="k">Thank-you subject</span><span class="v">{{ t.payload.subject }}</span><button class="btn small ghost" type="button" data-copy="">Copy</button></div>
+      <div class="kv"><span class="k">Thank-you note</span><span class="v">{{ t.payload.body }}</span><button class="btn small ghost" type="button" data-copy="">Copy</button></div>
+      {% for f in t.flags or [] %}<div class="flag warn">{{ f[0]|upper }}{{ f[1:] }}</div>{% endfor %}
+    {% endif %}
+    <div class="actions"><button class="btn small ghost" type="button" data-thanks="{{ i.id }}">{{ "Draft it again" if t else "Draft a thank-you note" }}</button>
+      <small>Uses your notes and debrief. You send it.</small></div>
+  </div>
+  <form method="post" action="/interviews/{{ i.id }}/delete" data-confirm="Delete this interview?"><button class="link">Delete</button></form>
+</div>
+{% endfor %}
+</div><div>{% include "_ivform.html" %}</div></div>
+</section>
+
+<section class="pane" data-pane="sheet">
+{% if working %}<div class="card"><p>Drafting… this page refreshes on its own.</p><meta http-equiv="refresh" content="15"></div>{% endif %}
+{% if prep %}{% set p = prep.payload %}
+<p class="sub">Drafted {{ prep.created_at|clock }} ago. <form method="post" action="/job/{{ job.id }}/prep/build" style="display:inline"><button class="link">Draft it again</button></form></p>
+<div class="cols">
+<aside>
+  <div class="card"><h3 style="margin-top:0">The company and the role</h3><ul class="plain">{% for x in p.company_brief %}<li>{{ x }}</li>{% endfor %}</ul></div>
+  <div class="card"><h3 style="margin-top:0">What they care about</h3><ol style="margin:0;padding-left:1.2rem">{% for x in p.what_they_care_about %}<li>{{ x }}</li>{% endfor %}</ol></div>
+  <div class="card"><h3 style="margin-top:0">Ask them</h3><ul class="plain">{% for x in p.questions_to_ask %}<li>{{ x }}</li>{% endfor %}</ul></div>
+  {% if card and card.glassdoor and card.glassdoor.interview_questions %}
+  <div class="card"><h3 style="margin-top:0">Reported on Glassdoor</h3><ul class="plain">{% for x in card.glassdoor.interview_questions[:10] %}<li>{{ x }}</li>{% endfor %}</ul></div>
+  {% endif %}
+</aside>
+<section>
+  <h3>Likely questions</h3>
+  {% for q in p.likely_questions %}
+  <div class="item {{ 'flagged' if prep.flags and prep.flags.get('q' ~ loop.index0) }}">
+    <p class="text"><b>{{ q.question }}</b></p>
+    <p class="sub" style="margin:.15rem 0">{{ q.why }}</p>
+    <p style="margin:.2rem 0">{{ q.answer_outline }}</p>
+    {% if q.story %}<p class="sub" style="margin:0">Story: <a href="/stories">{{ q.story }}</a></p>{% endif %}
+    <div class="tools">{% if q.source_ids %}<details><summary>{{ q.source_ids|length }} source{{ "s" if q.source_ids|length != 1 }} from your career bank</summary><div class="srcs">{% for s in q.source_ids %}<div><code>{{ s }}</code><br>{{ idx.get(s, "(not in career bank)") }}</div>{% endfor %}</div></details>{% endif %}</div>
+    {% for f in (prep.flags or {}).get('q' ~ loop.index0, []) %}<div class="flag warn">{{ f[0]|upper }}{{ f[1:] }}. Do not say it this way in the room.</div>{% endfor %}
+  </div>
+  {% endfor %}
+  {% if p.gaps_to_address %}<h3>Gaps, and how to answer them honestly</h3>
+  {% for g in p.gaps_to_address %}<div class="item {{ 'flagged' if prep.flags and prep.flags.get('g' ~ loop.index0) }}"><p class="text"><b>{{ g.gap }}</b></p><p style="margin:.2rem 0">{{ g.honest_answer }}</p>
+    {% for f in (prep.flags or {}).get('g' ~ loop.index0, []) %}<div class="flag warn">{{ f[0]|upper }}{{ f[1:] }}</div>{% endfor %}</div>{% endfor %}{% endif %}
+  {% if p.demo_outline %}<h3>A 10-minute demo of their product</h3><ol>{% for x in p.demo_outline %}<li>{{ x }}</li>{% endfor %}</ol>{% endif %}
+  {% if p.discovery_questions %}<h3>Discovery questions for one of their customers</h3><ul>{% for x in p.discovery_questions %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+</section>
+</div>
+{% elif not working %}
+<div class="card"><p>No prep sheet yet. One is drafted automatically when you add an interview or mark the outcome as interview.</p>
+  <form method="post" action="/job/{{ job.id }}/prep/build"><button class="btn small">Draft one now</button></form></div>
+{% endif %}
+
+</section>
+
+<section class="pane" data-pane="practice">
+<div class="card mock" data-job="{{ job.id }}">
+  <p class="sub" style="margin-top:0">The AI plays one person and gives feedback after each answer, including anything you said that your career bank does not back up. Up to 8 questions.</p>
+  <div class="inline"><select id="mockmode" style="width:auto;flex:1">
+    {% for m in modes %}<option value="{{ m }}">{{ mode_labels[m] }}</option>{% endfor %}
+  </select><button class="btn small" type="button" id="mockstart">Start</button></div>
+  <div id="mockconvo" class="convo" hidden></div>
+  <div id="mockanswer" hidden>
+    <label for="mocka">Your answer (type it as you would say it)</label>
+    <textarea id="mocka" class="big"></textarea>
+    <div class="actions"><button class="btn small" type="button" id="mocksend">Answer</button><button class="btn small ghost" type="button" id="mockstop">Stop</button><small id="mocknote"></small></div>
+  </div>
+</div>
+{% if mocks %}<p class="sub">{{ mocks|length }} finished practice session{{ "s" if mocks|length != 1 }} saved.</p>{% endif %}
+
+</section>
+</div>
+{% endblock %}

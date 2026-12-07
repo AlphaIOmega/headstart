@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Learning · {{ app_name() }}{% endblock %}
+{% import "_icons.html" as ic %}
+{% block content %}
+<div class="phead">{{ ic.tile("learn") }}<div class="ptext"><h1>Learning</h1></div></div>
+<p class="sub">For the gaps you marked "can't" on the Gaps page: a short plan and a small project that leaves you something to show. When you finish one, the Gaps page asks you about it in your own words and adds it to your career bank.</p>
+{% if state and state.state == "running" %}<div class="card"><p>Making a plan… this page refreshes on its own.</p><meta http-equiv="refresh" content="10"></div>
+{% elif state and state.state == "failed" %}<div class="alert bad">Last attempt failed: {{ state.error }}</div>{% endif %}
+
+{% if trend|length > 1 %}
+<h2>Gaps over time</h2>
+{% set top = (trend|map(attribute="open")|max) or 1 %}
+<div class="spark">{% for t in trend %}<span title="{{ t.day }}: {{ t.open }} open" style="height:{{ (t.open / top * 100)|round|int }}%"></span>{% endfor %}</div>
+<p class="sub">{{ trend[0].open }} open gaps on {{ trend[0].day }}, {{ trend[-1].open }} now. {{ trend[-1].answered }} answered into your career bank so far.</p>
+{% endif %}
+
+{% if candidates %}
+<h2>Gaps you cannot claim yet</h2>
+<div class="board">
+{% for g in candidates %}
+  <div class="row"><span class="fit">{{ g.jobs }}</span><span><span class="title">{{ g.term }}</span><span class="sub">asked for by {{ g.jobs }} role{{ "s" if g.jobs != 1 }} in play{% if g.context %}: {{ g.context[0] }}{% endif %}</span></span>
+    <form method="post" action="/learn/plan"><input type="hidden" name="term" value="{{ g.term }}"><button class="btn small ghost">Make a plan</button></form></div>
+{% endfor %}
+</div>
+{% endif %}
+
+<h2>Your plans</h2>
+{% for it in items %}
+<div class="card" id="l{{ it.id }}">
+  <h3 style="margin-top:0">{{ it.term }} <small>· {{ "certification" if it.kind == "cert" else "skill" }} · {{ it.status|replace("_", " ") }}{% if it.target_date %} · target {{ it.target_date }}{% endif %}</small></h3>
+  <div class="meter"><span style="width:{{ it.progress or 0 }}%"></span></div>
+  {% set p = it.plan %}
+  {% if p %}
+    <p class="sub">{{ p.why }}</p>
+    <ul class="plain">{% for r in p.resources %}<li><b>{% if r.url %}<a href="{{ r.url }}" target="_blank" rel="noopener">{{ r.title }}</a>{% else %}{{ r.title }}{% endif %}</b> <small class="dim">{{ r.kind }} · {{ r.provider }}{% if r.hours %} · ~{{ r.hours }} h{% endif %}</small>{% if r.note %}<br><small>{{ r.note }}</small>{% endif %}</li>{% endfor %}</ul>
+    {% if p.mini_project %}<h3>Project: {{ p.mini_project.title }}</h3><ol>{% for s in p.mini_project.steps %}<li>{{ s }}</li>{% endfor %}</ol><p class="sub">You will have: {{ p.mini_project.evidence }}</p>{% endif %}
+    {% if p.certification and p.certification.worth_it %}<p class="sub">Certification worth considering: <b>{{ p.certification.name }}</b> ({{ p.certification.provider }}). {{ p.certification.note }}</p>{% elif p.certification %}<p class="sub">No certification is worth paying for here. {{ p.certification.note }}</p>{% endif %}
+    <p class="sub"><small>Links were suggested by the AI; check them before relying on them.</small></p>
+  {% endif %}
+  <form method="post" action="/learn/{{ it.id }}/update" class="inline">
+    <select name="status" style="width:auto">{% for s in ["planned", "in_progress", "done", "dropped"] %}<option value="{{ s }}" {{ "selected" if it.status == s }}>{{ s|replace("_", " ")|capitalize }}</option>{% endfor %}</select>
+    <input type="text" name="progress" inputmode="numeric" value="{{ it.progress or 0 }}" style="width:5rem" aria-label="Percent done"><span class="sub">%</span>
+    <input type="date" name="target_date" value="{{ it.target_date or '' }}" style="width:auto">
+    <button class="btn small ghost">Update</button>
+  </form>
+  <details><summary class="sub">Notes</summary><form method="post" action="/learn/{{ it.id }}/update"><textarea name="notes">{{ it.notes or "" }}</textarea><div class="actions"><button class="btn small ghost">Save notes</button></div></form>
+    <form method="post" action="/learn/{{ it.id }}/delete" data-confirm="Delete this plan?"><button class="link">Delete</button></form></details>
+</div>
+{% else %}
+<div class="empty">No plans yet.</div>
+{% endfor %}
+
+<h2>Track a certification</h2>
+<form method="post" action="/learn/cert" class="card inline">
+  <input type="text" name="name" required placeholder="e.g. AWS Certified Cloud Practitioner" style="flex:2;min-width:12rem">
+  <input type="date" name="target_date" style="width:auto">
+  <button class="btn small">Add</button>
+</form>
+{% endblock %}

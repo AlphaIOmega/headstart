@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% import "_equity.html" as eqm %}
+{% block title %}Offer · {{ o.company }}{% endblock %}
+{% block content %}
+<p class="sub" style="margin-top:.5rem"><a href="/pay#offers">← Pay and offers</a></p>
+<h1>{{ o.company }}{% if o.title %} · {{ o.title }}{% endif %}</h1>
+<div class="stats">
+  <span><b>{{ o.base|money }}</b>base</span>
+  {% if o.variable %}<span><b>{{ o.variable|money }}</b>{{ o.variable_kind or "variable" }} at target</span>{% endif %}
+  <span><b>{{ o.ongoing|money }}</b>every year</span><span><b>{{ o.first_year|money }}</b>first year</span>
+  {% if o.adjusted %}<span><b>{{ o.adjusted|money }}</b>at home prices</span>{% endif %}
+</div>
+{% if o.variable_share and o.variable_share >= 25 %}<p class="flag warn" style="margin-top:.75rem">{{ o.variable_share }}% of target pay is variable. Ask how many of the team hit target last year, and whether there is a ramp or guarantee in the first quarters.</p>{% endif %}
+
+<h2 id="equity">Equity</h2>
+<div class="card">
+  <p class="sub" style="margin-top:0">{{ eq.stage_text }}{% if eq.why %}: {{ eq.why }}{% endif %}. <a href="/company/{{ (o.company|lower)|urlencode }}#equity">Company equity details</a></p>
+  {% if calc %}{{ eqm.results(calc, assume) }}
+  {% else %}<p class="sub">Add the equity details below (kind, number of shares or options, price per share, and the strike for options) to see a range of what it could be worth by year.</p>{% endif %}
+  <p class="sub small">Ranges, not predictions, and not financial advice. Check grant terms and taxes with a professional.</p>
+</div>
+
+<h2>Negotiation brief</h2>
+{% if state and state.state == "running" %}<div class="card"><p>Writing… this page refreshes on its own.</p><meta http-equiv="refresh" content="12"></div>
+{% elif state and state.state == "failed" %}<div class="alert bad">Last attempt failed: {{ state.error }}</div>{% endif %}
+{% if brief %}{% set b = brief.payload %}
+<div class="card">
+  <p>{{ b.summary }}</p>
+  {% if b.ask %}<p><b>Ask for:</b> {% if b.ask.base %}{{ b.ask.base|money }} base{% endif %}{% if b.ask.variable %}, {{ b.ask.variable|money }} variable{% endif %}{% if b.ask.other %}; {{ b.ask.other }}{% endif %}</p>{% endif %}
+  <h3>Talking points</h3>
+  {% for t in b.talking_points %}<div class="item {{ 'flagged' if brief.flags and brief.flags.get('t' ~ loop.index0) }}"><p class="text">{{ t.text }}</p>
+    {% for f in (brief.flags or {}).get('t' ~ loop.index0, []) %}<div class="flag warn">{{ f[0]|upper }}{{ f[1:] }}</div>{% endfor %}</div>{% endfor %}
+  <h3>What to say</h3>
+  <div class="kv" style="grid-template-columns:1fr auto"><span class="v">{{ b.script }}</span><button class="btn small ghost" type="button" data-copy="">Copy</button></div>
+  {% for f in (brief.flags or {}).get('script', []) %}<div class="flag warn">{{ f[0]|upper }}{{ f[1:] }}</div>{% endfor %}
+  {% if b.risks %}<h3>If they push back</h3><ul>{% for r in b.risks %}<li>{{ r }}</li>{% endfor %}</ul>{% endif %}
+</div>
+{% endif %}
+<form method="post" action="/pay/offer/{{ o.id }}/brief"><button class="btn small">{{ "Write it again" if brief else "Write a negotiation brief" }}</button></form>
+<p class="sub">Uses this offer, the market table, any Glassdoor salaries you pasted, and your career bank. It never invents a competing offer or a current salary.</p>
+
+<details class="card"><summary><b>Edit the offer</b></summary>{% set jobs = [] %}{% include "_offerform.html" %}</details>
+<form method="post" action="/pay/offer/{{ o.id }}/delete" data-confirm="Delete this offer?"><button class="link">Delete offer</button></form>
+{% endblock %}

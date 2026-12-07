@@ -1,0 +1,18 @@
+# personal data and secrets never leave this machine
+data/
+dist/
+config/config.yaml
+config/profile.yaml
+config/profile.yaml.bak
+config/answers.yaml
+
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+.DS_Store
+
+# Windows build output (packaging/windows/build.ps1)
+build/
+.venv-build/

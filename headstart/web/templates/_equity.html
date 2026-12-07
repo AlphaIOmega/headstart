@@ -1,0 +1,58 @@
+{# Equity pieces shared by the company page and the offer page. #}
+{% macro money(v) %}{% if v is none %}–{% elif v >= 1000000000 %}${{ "%.1f"|format(v / 1000000000) }}B{% elif v >= 10000000 %}${{ "%.0f"|format(v / 1000000) }}M{% elif v >= 1000000 %}${{ "%.2f"|format(v / 1000000) }}M{% elif v >= 1000 %}${{ "%.0f"|format(v / 1000) }}k{% else %}${{ "%.0f"|format(v) }}{% endif %}{% endmacro %}
+
+{% macro fan(ch, flat_label="if the price stays where it is") %}
+<svg class="fan" viewBox="0 0 {{ ch.w }} {{ ch.h }}" role="img" aria-label="Range of possible values by year">
+  {% for t in ch.ticks %}<line x1="{{ ch.left }}" x2="{{ ch.w - 10 }}" y1="{{ t.y }}" y2="{{ t.y }}" class="grid"/><text x="{{ ch.left - 6 }}" y="{{ t.y + 4 }}" text-anchor="end">{{ t.label }}</text>{% endfor %}
+  {% for y in ch.years %}<text x="{{ y.x }}" y="{{ ch.h - 6 }}" text-anchor="middle">{{ y.label }}</text>{% endfor %}
+  <polygon points="{{ ch.band }}" class="band"/>
+  {% if ch.flat %}<polyline points="{{ ch.flat }}" class="flat"/>{% endif %}
+  <polyline points="{{ ch.mid }}" class="mid"/>
+</svg>
+<div class="legend"><span class="lg band"></span>low to high scenario <span class="lg mid"></span>middle scenario{% if ch.flat %} <span class="lg flat"></span>{{ flat_label }}{% endif %}</div>
+{% endmacro %}
+
+{% macro results(calc, assume) %}
+{% set r = calc.res %}
+{% if calc.mode == "public" %}
+<p class="sub">A {{ money(calc.grant_value) }} grant at {{ "$%.2f"|format(calc.price) }} a share, vesting over {{ calc.inputs.vest_years or 4 }} years. The three paths are a model's low, middle and high (its 10th, 50th and 90th percentile), built from {{ r.basis }}: about {{ (r.sigma * 100)|round|int }}% yearly swings and {{ (r.mu * 100)|round(1) }}% a year on average. They are not odds for this stock. Values are what everything vested so far would be worth if held.</p>
+{{ fan(calc.chart) }}
+<table class="eqt"><tr><th>Year</th><th class="num">Low path</th><th class="num">Middle path</th><th class="num">High path</th><th class="num">Price flat</th></tr>
+{% for x in r.rows %}<tr><td>{{ x.year }}</td><td class="num">{{ money(x.low) }}</td><td class="num">{{ money(x.mid) }}</td><td class="num">{{ money(x.high) }}</td><td class="num dim">{{ money(x.flat) }}</td></tr>{% endfor %}
+</table>
+{% if calc.need %}<div class="need">{{ money(assume.target_payout) }} from this grant alone needs the stock at about <b>{{ "$%.0f"|format(calc.need.price) }}</b> ({{ calc.need.multiple }}× today, or {{ (calc.need.cagr * 100)|round|int }}% a year for {{ calc.inputs.vest_years or 4 }} years). For comparison, the table's year-{{ r.rows|length }} values run from {{ money(r.rows[-1].low) }} to {{ money(r.rows[-1].high) }}.</div>{% endif %}
+<p class="sub small">The middle line can sit below "price flat": with big yearly swings, the model's middle path is lower than its average. Refreshers are sized at today's price. Taxes are not included: RSUs are taxed as income when they vest.</p>
+{% else %}
+<p class="sub">{{ "{:,.0f}".format(calc.shares) }} {{ ("options at a $%.2f strike"|format(calc.strike)) if calc.kind == "options" else "shares" }}, today's price {{ "$%.2f"|format(calc.price) }} a share ({{ r.label }}). If the company is sold or goes public in a given year, after about {{ (r.dilution * 100)|round|int }}% dilution a year:</p>
+{{ fan(calc.chart) }}
+<table class="eqt"><tr><th>Exit in year</th><th class="num">Vested</th><th class="num">Low ({{ r.multiples.low }}×)</th><th class="num">Middle ({{ r.multiples.mid }}×)</th><th class="num">High ({{ r.multiples.high }}×)</th>{% if calc.kind == "options" %}<th class="num">Cost to buy</th>{% endif %}</tr>
+{% for x in r.rows %}<tr><td>{{ x.year }}</td><td class="num">{{ "{:,}".format(x.vested) }}</td><td class="num">{{ money(x.low) }}</td><td class="num">{{ money(x.mid) }}</td><td class="num">{{ money(x.high) }}</td>{% if calc.kind == "options" %}<td class="num dim">{{ money(x.exercise_cost) }}</td>{% endif %}</tr>{% endfor %}
+</table>
+{% if r.liquidity_5y %}<div class="need">Share of companies at this stage assumed to reach an IPO or sale within 5 years: <b>{{ (r.liquidity_5y[0] * 100)|round|int }}–{{ (r.liquidity_5y[1] * 100)|round|int }}%</b> (a planning assumption you can change in config/equity.yaml; it is not a forecast for this company). Without an exit, private shares usually cannot be sold.</div>{% endif %}
+{% if r.need_multiple %}<div class="need">{{ money(r.target) }} from this grant needs an exit at about <b>{{ "$%.2f"|format(r.need_price) }}</b> a share: roughly <b>{{ r.need_multiple }}×</b> today's price after dilution. For comparison, the scenarios above run from {{ r.multiples.low }}× to {{ r.multiples.high }}×.</div>{% endif %}
+<p class="sub small">Options cost money to buy (the strike price) and leaving usually gives you about 90 days to do it. Taxes are not included: they depend on whether the options are ISOs or NSOs, and ISOs can trigger AMT.</p>
+{% endif %}
+{% endmacro %}
+
+{% macro calcform(action, params, eq, show_stage=True) %}
+<form method="get" action="{{ action }}#equity" class="eqform">
+  <div class="inline">
+    <div style="flex:1;min-width:9rem"><label>Kind</label><select name="kind">
+      <option value="rsu" {{ "selected" if params.kind == "rsu" or (not params.kind and eq.stage in ("public", "recent_ipo")) }}>RSUs (stock units)</option>
+      <option value="options" {{ "selected" if params.kind == "options" or (not params.kind and eq.stage not in ("public", "recent_ipo")) }}>Stock options</option>
+      <option value="rsu_private" {{ "selected" if params.kind == "rsu_private" }}>Private-company RSUs</option></select></div>
+    <div style="flex:1;min-width:8rem"><label>Grant value</label><input type="text" name="grant_value" value="{{ params.grant_value or '' }}" placeholder="$120k over 4 years"></div>
+    <div style="flex:1;min-width:7rem"><label>or shares</label><input type="text" name="shares" value="{{ params.shares or '' }}" inputmode="numeric"></div>
+  </div>
+  <div class="inline">
+    <div style="flex:1;min-width:7rem"><label>Price per share now</label><input type="text" name="price" value="{{ params.price or '' }}" placeholder="{{ eq.market.last if eq.market and eq.market.last else 'last round price' }}"></div>
+    <div style="flex:1;min-width:7rem"><label>Strike (options)</label><input type="text" name="strike" value="{{ params.strike or '' }}"></div>
+    <div style="flex:1;min-width:6rem"><label>Vest years</label><input type="text" name="vest_years" value="{{ params.vest_years or 4 }}"></div>
+    <div style="flex:1;min-width:7rem"><label>Yearly refresher</label><input type="text" name="refresh" value="{{ params.refresh or '' }}" placeholder="public only"></div>
+  </div>
+  {% if show_stage and eq.stage not in ("early", "growth", "late", "ipo_filed", "public", "recent_ipo") %}
+  <label>Stage to assume</label><select name="stage">{% for k in ["early", "growth", "late", "ipo_filed"] %}<option value="{{ k }}" {{ "selected" if params.stage == k }}>{{ k|replace("_", " ")|capitalize }}</option>{% endfor %}</select>
+  {% endif %}
+  <div class="actions"><button class="btn small">Show the range</button><small>The range needs the share count, the price it assumes and the strike. A quoted dollar value alone is not enough.</small></div>
+</form>
+{% endmacro %}

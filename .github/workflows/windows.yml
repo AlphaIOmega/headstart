@@ -1,0 +1,174 @@
+# Tests on Windows and Linux; builds the Windows installer, installs it on a clean runner and checks it
+# end to end; on a version tag (v1.2.3) publishes a DRAFT release with provenance. A person reviews the
+# draft and presses Publish. Nothing here can publish a release by itself.
+#
+# Supply chain: every action is pinned to a full commit SHA (the comment names the release); Python
+# packages come only from hash-locked files (packaging/windows/*.lock); the token is read-only except in
+# the release job; pull requests get no secrets and no write access.
+name: windows
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*.*.*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  test-windows:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install locked packages (hash-checked)
+        shell: pwsh
+        run: |
+          python -m pip install --require-hashes --no-deps -r packaging/windows/build-tools.lock
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m pip install --require-hashes --no-deps --no-build-isolation -r packaging/windows/requirements.lock
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m pip check
+      - name: Tests
+        shell: pwsh
+        env:
+          HEADSTART_TEST_BROWSER_CHANNEL: msedge   # Microsoft Edge is on the runner, as on every Windows PC
+        run: python -m pytest -q -ra
+
+  test-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install locked packages (hash-checked)
+        run: |
+          python -m pip install --require-hashes --no-deps -r packaging/windows/build-tools.lock
+          python -m pip install --require-hashes --no-deps --no-build-isolation -r packaging/windows/requirements-linux-ci.lock
+      - name: Tests
+        run: python -m pytest -q -ra
+
+  build:
+    needs: [test-windows, test-linux]
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: PowerShell scripts parse (Windows PowerShell 5.1, as on a friend's PC)
+        shell: powershell
+        run: |
+          $bad = $false
+          foreach ($f in @(Get-ChildItem packaging\windows\*.ps1) + @(Get-Item setup.ps1)) {
+            $errs = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$errs)
+            if ($errs) { $bad = $true; $errs | ForEach-Object { Write-Host "$($f.Name): $_" } }
+          }
+          if ($bad) { exit 1 }
+      - name: Install locked packages (hash-checked)
+        shell: pwsh
+        run: |
+          python -m pip install --require-hashes --no-deps -r packaging/windows/build-tools.lock
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m pip install --require-hashes --no-deps --no-build-isolation -r packaging/windows/requirements.lock
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Inno Setup is present
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { throw "Inno Setup 6 is not on this runner image" }
+          "Inno Setup " + (Get-Item $iscc).VersionInfo.ProductVersion
+      - name: Build
+        shell: powershell
+        env:
+          REPO: ${{ github.repository }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          $py = (Get-Command python).Source
+          & packaging\windows\build.ps1 -Repo $env:REPO -Commit $env:COMMIT -Python $py
+      - name: Install, check end to end, uninstall
+        shell: powershell
+        run: |
+          $setup = Get-ChildItem dist\Headstart-Setup-*.exe | Select-Object -First 1
+          & packaging\windows\test-install.ps1 -Setup $setup.FullName
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: headstart-windows
+          path: |
+            dist/Headstart-Setup-*.exe
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write        # create the draft release
+      id-token: write        # sign the provenance attestation
+      attestations: write    # store it
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: headstart-windows
+          path: dist
+      - name: Check the files and the tag agree
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "tag $TAG is not vMAJOR.MINOR.PATCH"; exit 1; }
+          cd dist
+          test -f "Headstart-Setup-${TAG#v}.exe" || { echo "tag $TAG does not match the built version:"; ls; exit 1; }
+          sha256sum -c SHA256SUMS.txt
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/Headstart-Setup-*.exe
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          SETUP="Headstart-Setup-${TAG#v}.exe"
+          HASH="$(cut -d' ' -f1 dist/SHA256SUMS.txt)"
+          cat > notes.md <<EOF
+          ## Install on Windows 10 or 11
+
+          1. Download **${SETUP}** below.
+          2. Optional but recommended, check it is the real file. In PowerShell:
+             \`Get-FileHash \$HOME\\Downloads\\${SETUP}\` should print
+             \`${HASH}\`
+          3. Run it. Windows SmartScreen may say it "protected your PC" because the installer is not
+             code-signed yet: choose **More info**, then **Run anyway**.
+
+          No administrator rights are needed. Your data stays on your PC in %LOCALAPPDATA%\\Headstart.
+
+          Provenance: this file was built by GitHub Actions from tag ${TAG}. Anyone can confirm that with
+          \`gh attestation verify ${SETUP} --repo ${REPO}\`.
+          EOF
+          gh release create "$TAG" --repo "$REPO" --draft --verify-tag \
+            --title "Headstart ${TAG#v}" --notes-file notes.md \
+            "dist/${SETUP}" dist/SHA256SUMS.txt

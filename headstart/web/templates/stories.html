@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Story bank · {{ app_name() }}{% endblock %}
+{% import "_icons.html" as ic %}
+{% block content %}
+<div class="phead">{{ ic.tile("stories") }}<div class="ptext"><h1>Story bank</h1></div></div>
+<p class="sub">Interview stories in STAR form (situation, task, action, result), each built from entries in your career bank. Edit them into your own voice; the same truth checks run on your edits so you can see anything that drifted.</p>
+{% if state and state.state == "running" %}<div class="card"><p>Writing stories… this page refreshes on its own.</p><meta http-equiv="refresh" content="12"></div>
+{% elif state and state.state == "failed" %}<div class="alert bad">Last attempt failed: {{ state.error }}</div>{% endif %}
+
+<form method="post" action="/stories/build" class="card inline">
+  <input type="text" name="focus" placeholder="Optional focus: objection handling, a failure, a technical deep-dive…" style="flex:1;min-width:12rem">
+  <button class="btn small">Write {{ "more" if stories else "my first" }} stories</button>
+</form>
+
+{% for s in stories %}
+<div class="card" id="s{{ s.id }}">
+  <h3 style="margin-top:0">{{ s.title }}{% if s.edited %} <small>· edited by you</small>{% endif %}</h3>
+  {% if s.tags %}<div class="chips" style="margin-bottom:.5rem">{% for t in s.tags %}<span class="chip">{{ t }}</span>{% endfor %}</div>{% endif %}
+  <dl class="star">
+    <dt>Situation</dt><dd>{{ s.situation }}</dd><dt>Task</dt><dd>{{ s.task }}</dd>
+    <dt>Action</dt><dd>{{ s.action }}</dd><dt>Result</dt><dd>{{ s.result }}</dd>
+  </dl>
+  {% for f in s.flags or [] %}<div class="flag warn">{{ f[0]|upper }}{{ f[1:] }}</div>{% endfor %}
+  <div class="tools"><details><summary>{{ (s.source_ids or [])|length }} source{{ "s" if (s.source_ids or [])|length != 1 }}</summary><div class="srcs">{% for i in s.source_ids or [] %}<div><code>{{ i }}</code><br>{{ idx.get(i, "(not in career bank)") }}</div>{% endfor %}</div></details></div>
+  <details><summary class="sub">Edit</summary>
+    <form method="post" action="/stories/{{ s.id }}/edit">
+      <label>Title</label><input type="text" name="title" value="{{ s.title }}">
+      {% for k in ("situation", "task", "action", "result") %}<label>{{ k|capitalize }}</label><textarea name="{{ k }}">{{ s[k] }}</textarea>{% endfor %}
+      <div class="actions"><button class="btn small">Save</button></div>
+    </form>
+    <form method="post" action="/stories/{{ s.id }}/delete" data-confirm="Delete this story?"><button class="link">Delete story</button></form>
+  </details>
+</div>
+{% else %}
+<div class="empty">No stories yet.</div>
+{% endfor %}
+{% endblock %}

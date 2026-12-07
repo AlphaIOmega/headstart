@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Areas · {{ app_name() }}{% endblock %}
+{% import "_icons.html" as ic %}
+{% block main_class %}wide{% endblock %}
+{% block content %}
+<div class="phead">{{ ic.tile("areas") }}<div class="ptext"><h1>Areas</h1></div></div>
+<p class="sub">Your household's criteria, scored by you in <code>config/areas.yaml</code>, next to what the job market looks like in each place. Nothing here filters or scores roles.</p>
+<div class="scroll">
+<table>
+  <tr><th>Area</th><th class="num">Roles seen</th><th class="num">In play</th><th class="num">Median top of range</th><th class="num">Applied</th><th class="num">Responses</th><th class="num">Price level</th><th class="num">Office days OK</th><th class="num">Your score</th></tr>
+  {% for r in rows %}
+  <tr><td>{{ r.name }}{% if r.name == home %} <small>(home)</small>{% endif %}</td><td class="num">{{ r.roles }}</td><td class="num">{{ r.in_play }}</td>
+      <td class="num">{{ r.median_pay|money if r.median_pay else "–" }}</td><td class="num">{{ r.applied }}</td><td class="num">{{ r.responses }}</td>
+      <td class="num">{{ r.cost_index or "not set" }}</td><td class="num">{{ r.office_days_max if r.office_days_max is not none else "–" }}</td>
+      <td class="num">{% if r.criteria_total is not none %}{{ r.criteria_total }} / {{ r.criteria_max }}{% else %}<span class="dim">not scored</span>{% endif %}</td></tr>
+  {% endfor %}
+</table>
+</div>
+
+<h2>Criteria</h2>
+<table style="max-width:40rem">
+  <tr><th>Criterion</th><th class="num">Weight</th>{% for r in rows if r.scores %}<th class="num">{{ r.name.split(" ")[0] }}</th>{% endfor %}</tr>
+  {% for c in criteria %}
+  <tr><td>{{ c.label }}</td><td class="num">{{ c.weight }}</td>{% for r in rows if r.scores %}<td class="num">{{ r.scores.get(c.id) if r.scores.get(c.id) not in (none, "") else "–" }}</td>{% endfor %}</tr>
+  {% endfor %}
+</table>
+<p class="sub" style="margin-top:.75rem">Scores are 1 to 5, and only you and your wife set them. To change criteria, weights, price levels or office-day limits, edit <code>config/areas.yaml</code>; this page reads it fresh each time. Price levels: the BEA's Regional Price Parities by metro area (US = 100) are a good source. With them filled in, each job page shows its pay in {{ home }} terms.</p>
+{% endblock %}

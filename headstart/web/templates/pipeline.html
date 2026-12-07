@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% import "_icons.html" as ic %}
+{% block title %}Pipeline · {{ app_name() }}{% endblock %}
+{% block main_class %}wide{% endblock %}
+{% block content %}
+<div class="phead"><div class="ptext"><h1>Pipeline</h1><p class="sub">Every role Headstart has kept, by stage.</p></div>
+  <div class="pact">
+    <form class="inline" method="get" action="/pipeline">
+      <input type="search" name="q" value="{{ q }}" placeholder="Search title or company" style="min-width:14rem">
+      {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
+      <input type="hidden" name="view" value="{{ view }}">
+    </form>
+    <nav class="seg" style="margin:0" aria-label="View">
+      <a href="/pipeline?view=board{{ '&q=' ~ q|urlencode if q }}" class="segl {{ 'on' if view == 'board' }}">{{ ic.i("more", 17) }}Board</a>
+      <a href="/pipeline?view=list{{ '&q=' ~ q|urlencode if q }}" class="segl {{ 'on' if view == 'list' }}">{{ ic.i("inbox", 17) }}List</a>
+    </nav>
+  </div>
+</div>
+
+{% macro state(j) %}{% if j.status == "applied" %}{{ "applied " ~ (j.applied_at|clock) ~ " ago" ~ (" · " ~ j.outcome|replace("_", " ") if j.outcome else "") }}{% elif j.status == "new" %}{{ STAGE_TEXT.get(j.stage, j.stage or "new") }}{% elif j.skip_reason %}{{ j.status|replace("_", " ") ~ ": " ~ j.skip_reason }}{% else %}{{ j.status|replace("_", " ") }}{% endif %}{% endmacro %}
+
+{% if view == "board" %}
+{% set cols = [("new", "Working", "cog", ["new"]), ("ready", "Ready", "doc", ["ready"]), ("approved", "To submit", "send", ["approved", "filled"]), ("applied", "Applied", "replies", ["applied"]), ("parked", "Parked", "history", ["low_fit", "skipped", "closed"])] %}
+<div class="tabset lanes board5" id="pipeline">
+  <nav class="seg" aria-label="Stages">{% for k, label, icon, sts in cols %}{% set n = jobs|selectattr("status", "in", sts)|list|length %}<button data-tab="{{ k }}" data-count="{{ n if k != 'parked' else 0 }}">{{ ic.i(icon, 17) }}{{ label }}{% if n %}<span class="badge">{{ n }}</span>{% endif %}</button>{% endfor %}</nav>
+  {% for k, label, icon, sts in cols %}{% set col = jobs|selectattr("status", "in", sts)|list %}
+  <section class="pane" data-pane="{{ k }}">
+    <h2 class="lane-h">{{ ic.tile(icon, 20) }}{{ label }}<span class="badge">{{ col|length }}</span></h2>
+    <div class="board">
+      {% for j in col[:60] %}{{ m.row(j, state(j), "go" if j.status in ("ready", "approved", "filled") or j.outcome in ("screen", "interview", "offer") else "") }}
+      {% else %}<div class="empty">Nothing here.</div>{% endfor %}
+      {% if col|length > 60 %}<a class="row menu" href="/pipeline?view=list&status={{ sts[0] }}"><span></span><span class="sub">{{ col|length - 60 }} more in the list view</span><span>›</span></a>{% endif %}
+    </div>
+  </section>
+  {% endfor %}
+</div>
+{% else %}
+<div class="filters">
+  <a href="/pipeline?view=list" class="{{ 'on' if not status }}">All</a>
+  {% for key, label in [("ready", "Ready"), ("new", "In progress"), ("approved", "Approved"), ("filled", "Prefilled"), ("applied", "Applied"), ("outcome", "With an outcome"), ("low_fit", "Low fit"), ("skipped", "Skipped"), ("closed", "Closed")] %}
+  <a href="/pipeline?view=list&status={{ key }}" class="{{ 'on' if status == key }}">{{ label }}{% if counts.get(key) %} {{ counts[key] }}{% endif %}</a>
+  {% endfor %}
+</div>
+<div class="board">
+{% for j in jobs %}{{ m.row(j, state(j), "go" if j.status in ("ready", "approved", "filled") else "") }}
+{% else %}<div class="empty">Nothing here.</div>{% endfor %}
+</div>
+{% endif %}
+{% endblock %}

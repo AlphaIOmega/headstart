@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Answer library · {{ app_name() }}{% endblock %}
+{% import "_icons.html" as ic %}
+{% block content %}
+<div class="phead">{{ ic.tile("answers") }}<div class="ptext"><h1>Answer library</h1></div></div>
+<p class="sub">Free-text answers from applications you submitted. When a new form asks something similar, the drafter reuses your wording (still checked against your career bank), and the apply kit shows the match.</p>
+<div class="actions">
+  <form class="inline" method="get" style="flex:1"><input type="search" name="q" value="{{ q }}" placeholder="Search questions, answers or companies"><button class="btn small ghost">Search</button></form>
+  <a class="btn small ghost" href="/answers/export.md">Export as Markdown</a>
+</div>
+{% for r in rows %}
+<div class="card" id="a{{ r.id }}">
+  <p style="margin:0"><b>{{ r.question }}</b></p>
+  <p class="sub" style="margin:.15rem 0 .4rem">{{ r.company or "" }} · {{ r.created_at[:10] }}{% if r.uses %} · reused {{ r.uses }}×{% endif %}</p>
+  <div class="kv" style="grid-template-columns:1fr auto"><span class="v">{{ r.answer }}</span><button class="btn small ghost" type="button" data-copy="">Copy</button></div>
+  <details><summary class="sub">Edit</summary>
+    <form method="post" action="/answers/{{ r.id }}/edit"><textarea name="answer">{{ r.answer }}</textarea><div class="actions"><button class="btn small">Save</button></div></form>
+    <form method="post" action="/answers/{{ r.id }}/delete" data-confirm="Delete this answer?"><button class="link">Delete</button></form>
+  </details>
+</div>
+{% else %}
+<div class="empty">Nothing yet. Answers are saved when you mark an application as submitted, or with "Save to library" on an apply kit.</div>
+{% endfor %}
+{% endblock %}

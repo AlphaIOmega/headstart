@@ -1,0 +1,44 @@
+{% extends "setup_base.html" %}
+{% block step %}
+<h1>Extras</h1>
+<p class="sub">Finding, drafting, prefilling and tracking are always on. These are optional; switch on what is useful to you and leave the rest. You can come back to this page from Settings.</p>
+<form method="post" action="/setup/extras">
+  <div class="card">
+    {% for key, title, blurb in features %}
+    <label class="check wiz-toggle"><input type="checkbox" name="feature_{{ key }}" value="1" {{ "checked" if on.get(key) }}><span><b>{{ title }}</b><span class="sub small" style="display:block">{{ blurb }}</span></span></label>
+    {% endfor %}
+  </div>
+
+  <h2>Reply Radar</h2>
+  <div class="card">
+    <label class="check wiz-toggle"><input type="checkbox" name="radar_enabled" value="1" {{ "checked" if radar.enabled }}><span><b>Watch a mailbox for replies to my applications</b><span class="sub small" style="display:block">Reads only: nothing is marked read, moved or sent. Mail that names no company you applied to is ignored, and every outcome it suggests waits for your tap.</span></span></label>
+    <div class="inline">
+      <div style="flex:1;min-width:10rem"><label for="imap_host">Mail server</label><input id="imap_host" name="imap_host" type="text" value="{{ radar.imap.host }}" autocapitalize="none"></div>
+      <div style="flex:1;min-width:10rem"><label for="imap_user">Mailbox address</label><input id="imap_user" name="imap_user" type="email" value="{{ radar.imap.user }}" autocomplete="off"></div>
+      <div style="flex:1;min-width:10rem"><label for="imap_password">App password {% if radar_pw %}<span class="sub small">(saved)</span>{% endif %}</label><input id="imap_password" name="imap_password" type="password" autocomplete="off" placeholder="{{ radar_pw }}"></div>
+    </div>
+    <p class="sub small" style="margin:.3rem 0 0">Use an app password made for this purpose, never your main mail password. For Gmail: Google Account → Security → 2-Step Verification → App passwords.</p>
+  </div>
+
+  <h2>Company cards</h2>
+  <div class="card">
+    <label for="integrations">Products you know well <span class="sub small">optional, comma separated</span></label>
+    <input id="integrations" name="integrations" type="text" value="{{ integrations }}" placeholder="Salesforce, Epic, QuickBooks">
+    <p class="sub small" style="margin:.3rem 0 0">Company cards will say whether each company's product works with these.</p>
+    <p class="sub small" style="margin-top:.8rem">With "Staff tools" switched on above, mark the tools you would rather work with (shown on cards, never used to filter):</p>
+    <div class="inline">
+      <div style="flex:1;min-width:9rem"><label for="prefer_chat">Chat</label><input id="prefer_chat" name="prefer_chat" type="text" value="{{ prefer.chat or '' }}" placeholder="Slack"></div>
+      <div style="flex:1;min-width:9rem"><label for="prefer_meetings">Meetings</label><input id="prefer_meetings" name="prefer_meetings" type="text" value="{{ prefer.meetings or '' }}" placeholder="Zoom"></div>
+      <div style="flex:1;min-width:9rem"><label for="prefer_laptop">Laptop</label><input id="prefer_laptop" name="prefer_laptop" type="text" value="{{ prefer.laptop or '' }}" placeholder="Mac"></div>
+    </div>
+  </div>
+
+  <h2>Name</h2>
+  <div class="card">
+    <label for="app_name">What to call this app</label>
+    <input id="app_name" name="app_name" type="text" maxlength="30" value="{{ app_title }}">
+    <p class="sub small" style="margin:.3rem 0 0">Shown at the top of every page and in pushes. The look (theme, background art) is under More → Settings.</p>
+  </div>
+  <div class="actions"><button class="btn" type="submit">Save and continue</button></div>
+</form>
+{% endblock %}
