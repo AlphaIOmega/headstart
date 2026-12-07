@@ -10,7 +10,7 @@ import pytest
 import yaml
 from fastapi.testclient import TestClient
 
-from conftest import pushes
+from conftest import private_file, pushes
 from headstart import (analytics, answerlib, areas, atscheck, db, discovery, followup, intel, interviews, learning,
                        ops, pay, periodic, pipeline, portfolio, prep, radar, security, today, truth, variants)
 from headstart.config import load_profile, save_companies
@@ -363,7 +363,7 @@ def test_backup_and_restore_roundtrip(cfg, tmp_path, monkeypatch):
     monkeypatch.setattr(type(cfg), "root", property(lambda self: tmp_path))
     db.kv_set("marker", "before")
     path = ops.backup(cfg)
-    assert path.exists() and oct(path.stat().st_mode & 0o777) == "0o600"
+    assert path.exists() and private_file(path)
     db.kv_set("marker", "after")
     db.conn().close()
     db._local.conn = None

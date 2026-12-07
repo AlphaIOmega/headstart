@@ -9,6 +9,7 @@ import socket
 import subprocess
 import sys
 import types
+from pathlib import Path
 
 import pytest
 
@@ -239,6 +240,10 @@ def test_supervisor_never_trusts_a_runtime_file_from_another_process(tmp_path):
 @pytest.mark.skipif(os.name == "nt", reason="on Windows the build machine's install test runs the real app")
 def test_supervisor_runs_a_real_engine_and_stops_it(tmp_path, monkeypatch):
     monkeypatch.setenv("HEADSTART_HOME", str(tmp_path))
+    # The engine is a child process started in the data folder: it finds this checkout through PYTHONPATH,
+    # as it would not on a machine where the package is not installed (CI installs only the locked deps).
+    src = str(Path(__file__).resolve().parents[1])
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join(filter(None, [src, os.environ.get("PYTHONPATH")])))
     (tmp_path / "data").mkdir()
     states = []
     sup = supervisor.Supervisor(tmp_path, on_state=lambda s, d: states.append(s))

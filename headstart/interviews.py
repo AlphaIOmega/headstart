@@ -8,7 +8,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from . import db, notify, persona
+from . import db, notify, persona, timefmt
 from .config import Config, timezone_name
 from .util import iso_in, now_iso, parse_dt
 
@@ -51,7 +51,7 @@ def local_text(iso: str, tz: str | None, cfg: Config) -> str:
         return ""
     z = _zone(tz, cfg)
     d = dt.astimezone(z)
-    return f"{d:%a %b} {d.day}, {d:%-I:%M %p} {d.tzname()}"
+    return f"{d:%a %b} {d.day}, {timefmt.clock(d)} {d.tzname()}"
 
 
 def add(job_id: int, starts_local: str, cfg: Config, tz: str = "", minutes: int = 45, kind: str = "other",

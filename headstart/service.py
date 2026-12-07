@@ -3,7 +3,11 @@
   macOS    two LaunchAgents in ~/Library/LaunchAgents (the login session: the AI command-line tools
            need the keychain, and the prefill browser needs the screen)
   Linux    systemd user units in ~/.config/systemd/user (service, watchdog service + timer)
-  Windows  two Task Scheduler tasks for the signed-in user (at log on; every 5 minutes)
+  Windows  two Task Scheduler tasks for the signed-in user (the engine, started on demand; the
+           watchdog, every 5 minutes) and a per-user Run entry that starts the engine task at sign-in.
+           None of it needs administrator rights: schtasks refuses an "at log on" trigger to a
+           standard user ("Access is denied"), and its default settings would stop the engine after
+           72 hours or when a laptop goes on battery, so the tasks are written as XML instead.
 
 Only the macOS path has been run for real. The Linux and Windows paths are written from each
 system's documentation and are covered by tests that check the files and commands produced, not by
@@ -165,20 +169,96 @@ WantedBy=timers.target
 
 # ---- Windows -------------------------------------------------------------------------------
 
-def windows_commands(root: Path = ROOT, py: str | None = None) -> dict[str, list[str]]:
-    """schtasks commands that create the two tasks. pythonw.exe runs without a console window."""
+RUN_VALUE = "Headstart (scripts)"      # the Windows app's own Run entry is "Headstart"; a person may have both
+
+
+def _pythonw(py: str | None = None) -> str:
+    """pythonw.exe beside the interpreter: runs without a console window."""
     py = py or python()
     pyw = str(Path(py).with_name("pythonw.exe"))
-    if os.name == "nt" and not Path(pyw).exists():
-        pyw = py
+    return pyw if os.name != "nt" or Path(pyw).exists() else py
+
+
+def _task_user() -> str:
+    dom, user = os.environ.get("USERDOMAIN", ""), os.environ.get("USERNAME", "")
+    return f"{dom}\\{user}" if dom and user else user
+
+
+def windows_task_xml(command: str, arguments: str, workdir: Path, every_minutes: int | None = None,
+                     user: str | None = None, description: str = "") -> str:
+    """A Task Scheduler definition for the signed-in user, at the least privilege. With every_minutes it
+    repeats forever (the watchdog); without, it has no trigger and runs when started (the engine)."""
+    from xml.sax.saxutils import escape
+    user = _task_user() if user is None else user
+    trigger = (f"""  <Triggers>
+    <TimeTrigger>
+      <Repetition><Interval>PT{every_minutes}M</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition>
+      <StartBoundary>2026-01-01T00:00:00</StartBoundary>
+      <Enabled>true</Enabled>
+    </TimeTrigger>
+  </Triggers>
+""" if every_minutes else "")
+    limit = "PT5M" if every_minutes else "PT0S"            # PT0S: no time limit (the default is 72 hours)
+    restart = "" if every_minutes else \
+        "    <RestartOnFailure><Interval>PT1M</Interval><Count>5</Count></RestartOnFailure>\n"
+    who = f"<UserId>{escape(user)}</UserId>" if user else ""
+    return f"""<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Description>{escape(description)}</Description></RegistrationInfo>
+{trigger}  <Principals>
+    <Principal id="Author">{who}<LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <IdleSettings><StopOnIdleEnd>false</StopOnIdleEnd><RestartOnIdle>false</RestartOnIdle></IdleSettings>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+    <Enabled>true</Enabled>
+    <ExecutionTimeLimit>{limit}</ExecutionTimeLimit>
+{restart}  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>{escape(command)}</Command>
+      <Arguments>{escape(arguments)}</Arguments>
+      <WorkingDirectory>{escape(str(workdir))}</WorkingDirectory>
+    </Exec>
+  </Actions>
+</Task>
+"""
+
+
+def windows_tasks(root: Path = ROOT, py: str | None = None, user: str | None = None) -> dict[str, str]:
+    """{task name: XML} for the engine and the watchdog."""
+    pyw = _pythonw(py)
     log = root / "data" / "headstart.log"
-    main = f'"{pyw}" -m headstart run --log "{log}"'
-    dog = f'"{pyw}" -m headstart watchdog'
     return {
-        TASK: ["schtasks", "/Create", "/F", "/TN", TASK, "/SC", "ONLOGON", "/RL", "LIMITED", "/TR", main],
-        WATCHDOG_TASK: ["schtasks", "/Create", "/F", "/TN", WATCHDOG_TASK, "/SC", "MINUTE", "/MO", "5",
-                        "/RL", "LIMITED", "/TR", dog],
+        TASK: windows_task_xml(pyw, f'-m headstart run --log "{log}"', root, user=user,
+                               description="Headstart: watches job boards. Started at sign-in by the Run entry "
+                                           f"\"{RUN_VALUE}\"."),
+        WATCHDOG_TASK: windows_task_xml(pyw, "-m headstart watchdog", root, every_minutes=5, user=user,
+                                        description="Headstart: tells your phone if Headstart stops."),
     }
+
+
+def windows_run_command(py: str | None = None) -> str:
+    """What the per-user Run entry starts at sign-in: the engine task, through a windowless Python."""
+    return f'"{_pythonw(py)}" -m headstart service start'
+
+
+def _set_run_value(command: str | None) -> None:
+    """Write (or with None remove) HKCU\\...\\Run\\RUN_VALUE. Per user: no administrator rights needed."""
+    import winreg
+    key = r"Software\Microsoft\Windows\CurrentVersion\Run"
+    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, key, 0, winreg.KEY_SET_VALUE) as k:
+        if command:
+            winreg.SetValueEx(k, RUN_VALUE, 0, winreg.REG_SZ, command)
+        else:
+            try:
+                winreg.DeleteValue(k, RUN_VALUE)
+            except FileNotFoundError:
+                pass
 
 
 # ---- install / control -------------------------------------------------------------------------
@@ -207,7 +287,7 @@ def other_copy(root: Path, home: Path | None = None) -> str:
 
 
 def install(cfg: Config, start: bool = True, home: Path | None = None, run=subprocess.run,
-            replace: bool = False) -> list[str]:
+            replace: bool = False, set_run=None) -> list[str]:
     """Set Headstart up to start at login, with its watchdog. Safe to repeat. Returns what was done.
     Raises OtherCopy when a different copy already holds the login slot, unless replace=True."""
     if desktop_app():
@@ -218,6 +298,7 @@ def install(cfg: Config, start: bool = True, home: Path | None = None, run=subpr
         raise OtherCopy(there)
     (root / "data").mkdir(exist_ok=True)
     kind = system()
+    set_run = set_run or _set_run_value
     if kind == "mac":
         d = agent_path(LABEL, home).parent
         d.mkdir(parents=True, exist_ok=True)
@@ -245,17 +326,28 @@ def install(cfg: Config, start: bool = True, home: Path | None = None, run=subpr
                            f"could not start {unit}: {(r.stderr if r else 'systemctl not found').strip()[:120]}")
             out.append("to keep it running while you are logged out:  loginctl enable-linger $USER")
     else:
-        for name, cmd in windows_commands(root).items():
-            r = _run(cmd, run)
-            out.append(f"created the scheduled task \"{name}\"" if r and r.returncode == 0 else
+        made = True
+        for name, xml in windows_tasks(root).items():
+            f = root / "data" / f"task-{name.replace(' ', '-').lower()}.xml"
+            f.write_text(xml, encoding="utf-16")          # schtasks reads task XML as UTF-16
+            r = _run(["schtasks", "/Create", "/F", "/TN", name, "/XML", str(f)], run)
+            f.unlink(missing_ok=True)
+            ok = bool(r and r.returncode == 0)
+            made = made and ok
+            out.append(f"created the scheduled task \"{name}\"" if ok else
                        f"could not create the task \"{name}\": {(r.stderr or r.stdout if r else 'schtasks not found').strip()[:120]}")
-        if start:
+        try:
+            set_run(windows_run_command())
+            out.append(f"Headstart will start when you sign in to Windows (Run entry \"{RUN_VALUE}\")")
+        except OSError as e:
+            out.append(f"could not set Headstart to start at sign-in: {e}")
+        if start and made:
             r = _run(["schtasks", "/Run", "/TN", TASK], run)
             out.append("started Headstart" if r and r.returncode == 0 else "could not start it: run  headstart service start")
     return out
 
 
-def uninstall(home: Path | None = None, run=subprocess.run) -> list[str]:
+def uninstall(home: Path | None = None, run=subprocess.run, set_run=None) -> list[str]:
     if desktop_app():
         return [APP_MANAGED]
     kind, out = system(), []
@@ -281,6 +373,11 @@ def uninstall(home: Path | None = None, run=subprocess.run) -> list[str]:
             r = _run(["schtasks", "/Delete", "/F", "/TN", name], run)
             if r and r.returncode == 0:
                 out.append(f"removed the scheduled task \"{name}\"")
+        try:
+            (set_run or _set_run_value)(None)
+            out.append(f"removed the sign-in entry \"{RUN_VALUE}\"")
+        except OSError:
+            pass
     return out or ["nothing was installed"]
 
 

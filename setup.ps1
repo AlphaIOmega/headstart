@@ -1,5 +1,6 @@
 # Headstart setup for Windows. Safe to run again; it never overwrites your settings.
-#   Right-click the folder > Open in Terminal, then:   powershell -ExecutionPolicy Bypass -File setup.ps1
+#   Double-click setup.cmd in this folder (it runs this script without changing PowerShell's settings), or
+#   in a terminal here:   powershell -ExecutionPolicy Bypass -File setup.ps1
 # This script was written from Windows documentation and has not been run on a Windows computer by
 # Headstart's authors. If a step fails, the message says which command to try by hand.
 $ErrorActionPreference = "Stop"
@@ -44,7 +45,7 @@ New-Item -ItemType Directory -Force -Path "config", "data" | Out-Null
 
 Write-Host "== Start at log on"
 try { & $venv -m headstart service install }
-catch { Write-Host "   Could not create the scheduled task; you can still run  .venv\Scripts\python -m headstart run  by hand." }
+catch { Write-Host "   Could not set up the background service; you can still run  .venv\Scripts\python -m headstart run  by hand." }
 
 Write-Host ""
 Write-Host "== Setup in your browser"

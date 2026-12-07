@@ -50,10 +50,12 @@ def test_a_value_that_cannot_be_decrypted_reads_as_blank(fake_dpapi, caplog):
     assert "ai.api_key" in caplog.text and "someone" not in caplog.text
 
 
-def test_encrypted_values_read_as_blank_off_windows(caplog):
+def test_a_value_that_cannot_be_decrypted_reads_as_blank(caplog):
     out = secretbox.unseal({"ai": {"api_key": "dpapi:v1:AAAA"}})
     assert out["ai"]["api_key"] == ""
-    assert "Windows login" in caplog.text
+    # Off Windows nothing can open it; on Windows "AAAA" is not a blob this account sealed.
+    assert ("cannot be decrypted by this Windows account" if os.name == "nt" else "Windows login") in caplog.text
+    assert "ai.api_key" in caplog.text
 
 
 def test_nothing_changes_off_windows():

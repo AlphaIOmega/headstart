@@ -1,6 +1,8 @@
 """`headstart doctor` must catch the quiet failures between launchd and the Claude call."""
 import json
+import os
 import plistlib
+import sys
 import time
 from types import SimpleNamespace
 
@@ -15,7 +17,7 @@ def _plist(home, label=selfcheck.AGENT, path="/usr/bin:/bin", python=None, wd=No
     d = home / "Library/LaunchAgents"
     d.mkdir(parents=True, exist_ok=True)
     (d / f"{label}.plist").write_bytes(plistlib.dumps({
-        "Label": label, "ProgramArguments": ["/usr/bin/caffeinate", "-is", python or "/bin/sh", "-m", "headstart", "run"],
+        "Label": label, "ProgramArguments": [python or sys.executable, "-m", "headstart", "run"],   # present on any OS
         "WorkingDirectory": wd or str(ROOT), "EnvironmentVariables": {"PATH": path}}))
 
 
@@ -39,6 +41,10 @@ def _real(cfg):
     return cfg
 
 
+# The Claude Code stand-ins below are /bin/sh scripts, and the paths are launchd's: macOS and Linux only.
+unix_stand_ins = pytest.mark.skipif(os.name == "nt", reason="shell-script stand-ins for the Claude CLI")
+
+
 def _fake_claude(folder, flags="--json-schema --tools --system-prompt --model"):
     folder.mkdir(parents=True, exist_ok=True)
     f = folder / "claude"
@@ -49,6 +55,7 @@ def _fake_claude(folder, flags="--json-schema --tools --system-prompt --model"):
 
 # ---- the engine, as launchd runs it ---------------------------------------------------------------
 
+@unix_stand_ins
 def test_engine_checked_with_the_launchagents_path_not_the_terminals(cfg, tmp_path, monkeypatch):
     """The CLI is on the Terminal's PATH but not in the LaunchAgent's: doctor must say FIX."""
     home = tmp_path / "home"
@@ -61,6 +68,7 @@ def test_engine_checked_with_the_launchagents_path_not_the_terminals(cfg, tmp_pa
     assert ok is False and "as launchd runs it" in detail and str(binary) in detail
 
 
+@unix_stand_ins
 def test_engine_live_call_uses_launchd_environment(cfg, tmp_path, monkeypatch):
     home = tmp_path / "home"
     binary = _fake_claude(tmp_path / "agentbin")
@@ -81,6 +89,7 @@ def test_engine_live_call_uses_launchd_environment(cfg, tmp_path, monkeypatch):
     assert seen["env"]["HOME"] == str(home) and "ANTHROPIC_API_KEY" not in seen["env"]
 
 
+@unix_stand_ins
 def test_not_logged_in_under_launchd_is_a_fix_row(cfg, tmp_path, monkeypatch):
     home = tmp_path / "home"
     binary = _fake_claude(tmp_path / "agentbin")
@@ -95,6 +104,7 @@ def test_not_logged_in_under_launchd_is_a_fix_row(cfg, tmp_path, monkeypatch):
     assert ok is False and "not logged in" in detail and "/login" in detail
 
 
+@unix_stand_ins
 def test_bundled_desktop_cli_and_missing_flags_are_flagged(cfg, tmp_path, monkeypatch):
     home = tmp_path / "home"
     bundled = _fake_claude(home / "Library/Application Support/Claude/claude-code/2.1/x/claude.app/Contents/MacOS",
@@ -107,6 +117,7 @@ def test_bundled_desktop_cli_and_missing_flags_are_flagged(cfg, tmp_path, monkey
     assert rows["AI engine flags"][0] is False and "--json-schema" in rows["AI engine flags"][1]
 
 
+@unix_stand_ins
 def test_failed_help_is_not_cached_as_no_flags(tmp_path):
     broken = tmp_path / "claude"
     broken.write_text("#!/bin/sh\nexit 1\n")

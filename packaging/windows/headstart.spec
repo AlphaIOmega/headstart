@@ -23,7 +23,10 @@ datas = [
 ]
 hidden = (collect_submodules("headstart")
           + collect_submodules("uvicorn")             # protocols and loops are chosen by name at runtime
-          + ["pystray._win32", "PIL.ImageDraw"])
+          + ["pystray._win32", "PIL.ImageDraw"]
+          # zoneinfo finds tzdata through importlib.resources, which analysis cannot see; naming it runs
+          # pyinstaller-hooks-contrib's hook-tzdata, which bundles the zone files (Windows has none of its own).
+          + ["tzdata"])
 excludes = ["tkinter", "_tkinter", "pytest", "_pytest", "IPython", "matplotlib", "numpy", "PyInstaller"]
 
 

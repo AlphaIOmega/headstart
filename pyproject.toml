@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "headstart"
-version = "0.3.0"
+version = "0.3.1"
 description = "Personal job-search agent: watch job boards, notify within minutes, draft a truthful packet, prefill the form."
 requires-python = ">=3.11"
 license = "MIT"
@@ -12,6 +12,7 @@ license-files = ["LICENSE"]
 dependencies = [
   "fastapi", "uvicorn", "httpx", "pyyaml", "python-docx", "jinja2",
   "python-multipart", "pypdf", "playwright", "click", "anthropic",
+  "tzdata",   # time zones on Windows, which has no system database for zoneinfo
 ]
 
 [project.optional-dependencies]
@@ -23,12 +24,16 @@ windows = ["pywebview>=6.2,<7", "pystray>=0.19.5,<0.20", "pillow>=11"]
 headstart = "headstart.cli:main"
 
 [tool.setuptools]
-packages = ["headstart", "headstart.sources", "headstart.web", "headstart.apply", "headstart.desktop"]
+# The data folders are listed as packages too: setuptools treats any folder it can import as a package and
+# warns at length when one is left out.
+packages = ["headstart", "headstart.sources", "headstart.web", "headstart.apply", "headstart.desktop",
+            "headstart.packs", "headstart.web.templates", "headstart.web.static", "headstart.desktop.assets"]
 
 [tool.setuptools.package-data]
-"headstart.web" = ["templates/*.html", "static/*"]
-"headstart" = ["packs/*.yaml"]
-"headstart.desktop" = ["assets/*"]
+"headstart.web.templates" = ["*.html"]
+"headstart.web.static" = ["*"]
+"headstart.packs" = ["*.yaml"]
+"headstart.desktop.assets" = ["*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

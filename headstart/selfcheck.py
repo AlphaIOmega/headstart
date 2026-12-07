@@ -209,17 +209,20 @@ def engine_rows(cfg: Config, live: bool = True, home: Path | None = None, engine
         return [(None, "AI engine", "mock engine (ai.engine: mock)")]
     if provider(cfg) != "claude_code":
         return other_engine_rows(cfg, live=live)
+    from . import service
+    mac = home is not None or service.system() == "mac"      # LaunchAgents exist only on macOS
     path = agent_plist(AGENT, home)
-    plist = read_plist(path) if path.exists() else None
+    plist = read_plist(path) if mac and path.exists() else None
     env = launchd_env(plist, home) if plist else None
-    where = "as launchd runs it" if plist else "from this Terminal; no LaunchAgent installed yet"
+    where = ("as launchd runs it" if plist else "from this Terminal; no LaunchAgent installed yet") if mac \
+        else "as Headstart runs it"
     binary = find_claude(cfg, path=env["PATH"] if env else None, fallbacks=True)
     terminal = find_claude(cfg)
     rows: list[Row] = []
     if not binary:
         return [(False, "AI engine", f"Claude Code CLI not found {where}"
                  + (f"; this Terminal finds {terminal}, so add its folder to PATH in {path} (setup.sh does this)"
-                    if terminal else ". Install it: https://claude.com/claude-code"))]
+                    if terminal and plist else ". Install it: https://claude.com/claude-code"))]
     if "Application Support/Claude/claude-code" in binary:
         rows.append((False, "AI engine binary", f"{where}, only the desktop app's bundled CLI is found ({binary}); "
                      "it is not logged in outside the app. Install the standalone CLI or set ai.claude_bin"))

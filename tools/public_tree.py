@@ -29,7 +29,8 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 
-ALLOW_FILES = ("README.md", "LICENSE", "pyproject.toml", "setup.sh", "setup.ps1", ".gitignore")
+ALLOW_FILES = ("README.md", "LICENSE", "pyproject.toml", "setup.sh", "setup.ps1", "setup.cmd", ".gitignore",
+               ".gitattributes")
 ALLOW_DIRS = ("headstart", "tests", "docs", "packaging", ".github", "tools")
 SKIP_PARTS = {"__pycache__", ".pytest_cache", ".venv", ".venv-build", "data", "config", "dist", "build",
               "graphify-out", ".mypy_cache", ".ruff_cache"}

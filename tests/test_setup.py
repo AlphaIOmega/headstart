@@ -8,15 +8,19 @@ import os
 import plistlib
 import re
 import stat
+import subprocess
 import time
+import xml.etree.ElementTree as ET
 import zipfile
+from types import SimpleNamespace
 from pathlib import Path
 
 import pytest
 import yaml
 from fastapi.testclient import TestClient
 
-from headstart import bank, db, discovery, llm, persona, prompts, prompts_more, service, share, truth
+from conftest import private_file
+from headstart import bank, db, discovery, llm, persona, prompts, prompts_more, secretbox, service, share, truth
 from headstart import config as config_mod
 from headstart import onboarding as ob
 from headstart.config import load_profile, make_config
@@ -278,7 +282,7 @@ def test_build_draft_holds_everything_until_saved(fresh):
 
     saved = ob.save_bank(fresh, ob.draft())
     assert load_profile(fresh)["experiences"][0]["id"] == saved["experiences"][0]["id"] and ob.draft() is None
-    assert stat.S_IMODE(fresh.path("profile").stat().st_mode) == 0o600
+    assert private_file(fresh.path("profile"))
 
 
 def test_without_an_ai_a_linkedin_export_still_gives_a_draft(fresh):
@@ -309,10 +313,14 @@ def test_save_settings_merges_keeps_the_header_and_stays_private(fresh):
     text = fresh.config_file.read_text()
     saved = yaml.safe_load(text)
     assert text.startswith("# my own note\n# second line\n")
-    assert saved["dashboard"] == {"password": "keepme", "port": 9000, "public_url": "http://x:9000"}
+    dash = dict(saved["dashboard"])
+    if os.name == "nt":                                    # Windows seals settings secrets with DPAPI on save
+        assert dash["password"].startswith(secretbox.PREFIX)
+        dash["password"] = secretbox.unprotect(dash["password"])
+    assert dash == {"password": "keepme", "port": 9000, "public_url": "http://x:9000"}
     assert fresh["ai"]["engine"] == "ollama" and fresh["ai"]["tiers"]["fast"] == "m", "the running settings change too"
     assert fresh["ai"]["timeout_seconds"] == 420, "defaults that were not touched survive"
-    assert stat.S_IMODE(fresh.config_file.stat().st_mode) == 0o600
+    assert private_file(fresh.config_file)
 
 
 def test_ensure_basics_makes_a_topic_and_password_once(fresh):
@@ -585,11 +593,48 @@ def test_linux_units_and_windows_tasks(tmp_path):
     assert 'ExecStart="/venv/bin/python" -m headstart run' in main and "Restart=always" in main
     assert "my 100%% folder" in main, "systemd reads a bare % as a specifier"
     assert "OnUnitActiveSec=5min" in u["headstart-watchdog.timer"] and "Type=oneshot" in u["headstart-watchdog.service"]
-    w = service.windows_commands(Path("C:/hs"), py="C:/hs/.venv/Scripts/python.exe")
-    main = w[service.TASK]
-    assert main[:5] == ["schtasks", "/Create", "/F", "/TN", "Headstart"] and "ONLOGON" in main
-    assert "-m headstart run --log" in main[-1] and "headstart.log" in main[-1]
-    assert w[service.WATCHDOG_TASK][w[service.WATCHDOG_TASK].index("/MO") + 1] == "5"
+    w = service.windows_tasks(Path("C:/hs & co"), py="C:/hs/.venv/Scripts/python.exe", user="PC\\pat")
+    main, dog = ET.fromstring(w[service.TASK].split("?>", 1)[1]), ET.fromstring(w[service.WATCHDOG_TASK].split("?>", 1)[1])
+    ns = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
+    get = lambda root, path: root.findtext(path, namespaces=ns)
+    assert get(main, "t:Actions/t:Exec/t:Command").endswith("pythonw.exe")
+    assert get(main, "t:Actions/t:Exec/t:Arguments") == '-m headstart run --log "' + str(Path("C:/hs & co/data/headstart.log")) + '"'
+    assert get(main, "t:Actions/t:Exec/t:WorkingDirectory") == str(Path("C:/hs & co")), "& is escaped, not broken"
+    assert main.find("t:Triggers", ns) is None, "no 'at log on' trigger: schtasks refuses it without admin rights"
+    for task in (main, dog):
+        assert get(task, "t:Principals/t:Principal/t:UserId") == "PC\\pat"
+        assert get(task, "t:Principals/t:Principal/t:RunLevel") == "LeastPrivilege"
+        assert get(task, "t:Settings/t:DisallowStartIfOnBatteries") == "false" == get(task, "t:Settings/t:StopIfGoingOnBatteries")
+    assert get(main, "t:Settings/t:ExecutionTimeLimit") == "PT0S", "the default would stop the engine after 72 hours"
+    assert get(dog, "t:Triggers/t:TimeTrigger/t:Repetition/t:Interval") == "PT5M"
+    assert get(dog, "t:Actions/t:Exec/t:Arguments") == "-m headstart watchdog"
+    assert service.windows_run_command("C:/hs/.venv/Scripts/python.exe").endswith('pythonw.exe" -m headstart service start')
+
+
+def test_windows_install_uses_xml_tasks_and_a_run_entry(tmp_path, monkeypatch):
+    monkeypatch.setattr(service, "system", lambda: "windows")
+    monkeypatch.delenv("HEADSTART_APP", raising=False)
+    calls, run_entry, seen = [], [], {}
+
+    def run(cmd, **kw):
+        calls.append(cmd)
+        if "/XML" in cmd:
+            seen[cmd[4]] = Path(cmd[-1]).read_text(encoding="utf-16")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    cfg = SimpleNamespace(root=tmp_path)
+    out = service.install(cfg, run=run, set_run=run_entry.append)
+    creates = [c for c in calls if c[1] == "/Create"]
+    assert [c[4] for c in creates] == [service.TASK, service.WATCHDOG_TASK]
+    assert all("/XML" in c and "ONLOGON" not in c for c in creates)
+    assert seen[service.TASK].startswith("<?xml") and "PT0S" in seen[service.TASK], "written as UTF-16, read back whole"
+    assert not list((tmp_path / "data").glob("task-*.xml")), "the XML files are removed after use"
+    assert run_entry == [service.windows_run_command()] and calls[-1] == ["schtasks", "/Run", "/TN", service.TASK]
+    assert any("sign in" in line for line in out)
+
+    calls.clear()
+    assert any("sign-in entry" in line for line in service.uninstall(run=run, set_run=run_entry.append))
+    assert run_entry[-1] is None and ["schtasks", "/Delete", "/F", "/TN", service.TASK] in calls
 
 
 @pytest.mark.skipif(service.system() != "mac", reason="LaunchAgent paths")
@@ -717,3 +762,22 @@ def test_no_fixture_points_at_the_real_settings(cfg, tmp_path):
     assert tmp_path in cfg.config_file.parents
     for key in cfg["paths"]:
         assert real not in cfg.path(key).resolve().parents, f"paths.{key} points into the real project"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Task Scheduler exists only on Windows")
+def test_windows_task_xml_is_accepted_by_task_scheduler(tmp_path):
+    """Registers both definitions for real under throwaway names, reads them back, deletes them."""
+    for kind, xml in service.windows_tasks(tmp_path).items():
+        name = f"Headstart test {kind} {os.getpid()}"
+        f = tmp_path / "task.xml"
+        f.write_text(xml, encoding="utf-16")
+        made = subprocess.run(["schtasks", "/Create", "/F", "/TN", name, "/XML", str(f)], capture_output=True, text=True)
+        try:
+            assert made.returncode == 0, made.stderr or made.stdout
+            back = subprocess.run(["schtasks", "/Query", "/TN", name, "/XML"], capture_output=True, text=True).stdout
+            assert "<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>" in back
+            assert "<ExecutionTimeLimit>" in back and "headstart" in back
+            q = subprocess.run(["schtasks", "/Query", "/TN", name, "/V", "/FO", "LIST"], capture_output=True, text=True).stdout
+            assert str(tmp_path).lower() in q.lower(), "status() finds this copy's folder in the task's details"
+        finally:
+            subprocess.run(["schtasks", "/Delete", "/F", "/TN", name], capture_output=True)

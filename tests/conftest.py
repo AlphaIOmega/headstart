@@ -1,7 +1,9 @@
+import copy
+import os
+import stat
+
 import pytest
 import yaml
-
-import copy
 
 from headstart import config as _config
 from headstart import db
@@ -88,3 +90,9 @@ def neutral(monkeypatch):
 def pushes(kind=None):
     rows = db.q("SELECT * FROM notifications ORDER BY id")
     return [r for r in rows if kind is None or r["kind"] == kind]
+
+
+def private_file(path) -> bool:
+    """Readable by its owner only. Windows has no Unix mode bits (Python reports 0o666 for any writable
+    file); there the data folder's per-user ACL under %LOCALAPPDATA% does this job."""
+    return os.name == "nt" or stat.S_IMODE(os.stat(path).st_mode) == 0o600

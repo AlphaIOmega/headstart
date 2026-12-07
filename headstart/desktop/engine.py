@@ -184,11 +184,17 @@ def run(parent_pid: int | None = None, smoke: bool = False) -> int:
 
 def _smoke_check(port: int, instance: str) -> bool:
     """Used by the build machine after installing: the dashboard answers and is this engine, the bundled
-    templates and static files are there, and the packaged program runs in UTF-8 mode."""
+    templates and static files are there, the packaged program runs in UTF-8 mode, and time zones load
+    (Windows has no system time-zone database; the bundled tzdata package is the only source)."""
     import httpx
+    from zoneinfo import ZoneInfo
     problems = []
     if paths.frozen() and not sys.flags.utf8_mode:
         problems.append("not in UTF-8 mode (the spec's 'X utf8' option is missing)")
+    try:
+        ZoneInfo("America/New_York"), ZoneInfo("UTC")
+    except Exception as e:
+        problems.append(f"time zones do not load ({e}); is tzdata bundled?")
     base = f"http://127.0.0.1:{port}"
     try:
         with httpx.Client(timeout=10, trust_env=False) as c:

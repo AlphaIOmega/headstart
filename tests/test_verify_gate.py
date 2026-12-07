@@ -83,7 +83,7 @@ def _functions(tree):
 
 def _sources():
     for p in sorted(SRC.rglob("*.py")):
-        yield str(p.relative_to(SRC)), ast.parse(p.read_text(encoding="utf-8"))
+        yield p.relative_to(SRC).as_posix(), ast.parse(p.read_text(encoding="utf-8"))
 
 
 def _called(call) -> str:

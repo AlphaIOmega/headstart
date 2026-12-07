@@ -11,7 +11,7 @@ import re
 import time
 from datetime import date, datetime, time as dtime, timedelta
 
-from . import db
+from . import db, timefmt
 from .config import Config
 from .util import UTC, clip, dumps, now, parse_dt
 
@@ -68,8 +68,8 @@ def stamp(ts, seconds: bool = True) -> str:
     if not d:
         return "–"
     d = d.astimezone()
-    t = d.strftime("%-I:%M:%S %p" if seconds else "%-I:%M %p")
-    return t if d.date() == datetime.now().astimezone().date() else d.strftime("%b %-d, ") + t
+    t = timefmt.clock(d, seconds)
+    return t if d.date() == datetime.now().astimezone().date() else timefmt.month_day(d) + ", " + t
 
 
 def span(seconds: float | None) -> str:
@@ -220,7 +220,7 @@ def quiet_stretches(rows: list[dict], cfg: Config, starts: list[datetime] | None
 
 
 def _tip(r: dict, names: dict) -> str:
-    bits = [r["at"].strftime("%-I:%M %p"), _plural(r["checks"], "search", "searches")]
+    bits = [timefmt.clock(r["at"]), _plural(r["checks"], "search", "searches")]
     if r["found"]:
         bits.append(_plural(r["found"], "new posting"))
     if r["matched"]:
@@ -250,10 +250,10 @@ def day_grid(rows: list[dict], gaps: list[dict], since: datetime | None, names: 
             elif since is None or t < since.replace(second=0, microsecond=0):
                 cells.append(("none", ""))
             elif any(g["from"] <= t < g["to"] for g in gaps):
-                cells.append(("quiet", t.strftime("%-I:%M %p") + " · nothing searched"))
+                cells.append(("quiet", timefmt.clock(t) + " · nothing searched"))
             else:
-                cells.append(("idle", t.strftime("%-I:%M %p") + " · nothing due"))
-        hours.append({"label": start.strftime("%-I %p").lower(), "cells": cells, "checks": total})
+                cells.append(("idle", timefmt.clock(t) + " · nothing due"))
+        hours.append({"label": timefmt.hour(start).lower(), "cells": cells, "checks": total})
     while len(hours) > 6 and all(st in ("none", "future") for st, _ in hours[-1]["cells"]):
         hours.pop()             # hours from before the log began: the grid grows to 24 rows as history builds
     return hours
@@ -293,7 +293,7 @@ def by_day(cfg: Config) -> list[dict]:
         end = min(start + timedelta(days=1), today)
         possible = max(1, int((end - begin).total_seconds() // 60))
         o["up"] = min(100, round(100 * o["minutes"] / possible))
-        o["label"] = "Today" if d == today.date() else d.strftime("%a %b %-d")
+        o["label"] = "Today" if d == today.date() else timefmt.weekday_month_day(d)
     return sorted(out.values(), key=lambda o: o["day"], reverse=True)
 
 
@@ -301,7 +301,7 @@ def minute_list(rows: list[dict], names: dict, limit: int = 180) -> list[dict]:
     out = []
     for r in rows[::-1][:limit]:
         ex = r["extra"]
-        out.append({"time": r["at"].strftime("%-I:%M %p"), "day": r["at"].date(), "rounds": r["rounds"], "checks": r["checks"],
+        out.append({"time": timefmt.clock(r["at"]), "day": r["at"].date(), "rounds": r["rounds"], "checks": r["checks"],
                     "found": r["found"], "matched": r["matched"], "failed": r["failed"], "pushed": r["pushed"],
                     "ms": r["ms"],
                     "matched_names": [names.get(k, k) for k in ex.get("matched", {})],
@@ -576,7 +576,7 @@ def live_data(cfg: Config, launchd: bool = True, _log: dict | None = None) -> di
                 "day_found": sum(r["found"] for r in rows), "day_matched": sum(r["matched"] for r in rows),
                 "pushes": db.scalar("SELECT COUNT(*) FROM notifications WHERE ts>=?", (day,)) or 0,
                 "ai": ai["n"] or 0, "ai_bad": ai["bad"] or 0, "rate": round(expected_per_minute(cfg) * 60)},
-        "next": nxt, "recent": recent, "updated": datetime.now().astimezone().strftime("%-I:%M:%S %p"),
+        "next": nxt, "recent": recent, "updated": timefmt.clock(datetime.now().astimezone(), seconds=True),
         "tz": datetime.now().astimezone().tzname(), "span": span,
         "_shared": {"log": logf, "rows": rows, "gaps": gaps, "boards": brd, "problems": probs, "names": names},
     }

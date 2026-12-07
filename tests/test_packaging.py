@@ -94,6 +94,7 @@ def test_spec_data_folders_exist():
         assert (ROOT / "headstart/desktop/assets" / asset).is_file()
     assert '("X utf8", None, "OPTION")' in spec and spec.count("options,") == 2
     assert "upx=True" not in spec
+    assert '"tzdata"' in spec, "Windows has no time-zone database; the bundle must carry tzdata"
 
 
 def test_installer_uses_the_apps_own_names():

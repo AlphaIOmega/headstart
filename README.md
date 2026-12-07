@@ -43,7 +43,9 @@ while the posting is still new.
 
 ## Install on Windows (the app)
 
-1. From the project's **Releases** page on GitHub, download `Headstart-Setup-<version>.exe`.
+1. From the project's **Releases** page on GitHub (on the right of the project's front page), download
+   `Headstart-Setup-<version>.exe`. Not the green **Code → Download ZIP** button: that is the source
+   code, which installs with scripts and opens Headstart in your web browser instead of its own window.
 2. Optional, but it proves the file is the real one: open PowerShell and run
    `Get-FileHash $HOME\Downloads\Headstart-Setup-<version>.exe`. The long number it prints must
    match the one on the release page.
@@ -82,11 +84,9 @@ Unzip the folder somewhere it can stay (not Downloads), open a terminal in it, a
 ./setup.sh
 ```
 
-**Windows from source** (in PowerShell; most people want the app above instead)
-
-```powershell
-powershell -ExecutionPolicy Bypass -File setup.ps1
-```
+**Windows from source** (most people want the app above instead): double-click `setup.cmd` in the
+folder. It needs no change to PowerShell's settings and no administrator rights. Headstart then runs
+in the background and you use it in your web browser; there is no tray icon or window of its own.
 
 The script makes a private Python environment in the folder, downloads Chromium (used to build
 PDFs and fill in forms), sets Headstart up to start when you log in, and opens the setup page in
