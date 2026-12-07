@@ -152,7 +152,8 @@ jobs:
              \`Get-FileHash \$HOME\\Downloads\\${SETUP}\` should print
              \`${HASH}\`
           3. Run it. Windows SmartScreen may say it "protected your PC" because the installer is not
-             code-signed yet: choose **More info**, then **Run anyway**.
+             code-signed yet: choose **More info**, then **Run anyway**. If Smart App Control blocks it
+             instead (no **Run anyway** button), see https://github.com/${REPO}#smart-app-control-windows-11
 
           No administrator rights are needed. Your data stays on your PC in %LOCALAPPDATA%\\Headstart.
 

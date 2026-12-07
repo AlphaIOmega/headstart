@@ -47,8 +47,12 @@ while the posting is still new.
 2. Optional, but it proves the file is the real one: open PowerShell and run
    `Get-FileHash $HOME\Downloads\Headstart-Setup-<version>.exe`. The long number it prints must
    match the one on the release page.
-3. Run it. The installer is not code-signed yet, so Windows SmartScreen may say it "protected your
-   PC". Choose **More info**, then **Run anyway**. No administrator password is needed.
+3. Run it. No administrator password is needed. The installer is not code-signed yet, so Windows may
+   stop it the first time:
+   - **"Windows protected your PC"** (SmartScreen): choose **More info**, then **Run anyway**. This lets
+     Headstart through once; SmartScreen stays on for everything else.
+   - **Blocked by Smart App Control**, with no **Run anyway** button (some Windows 11 PCs): see
+     [Smart App Control](#smart-app-control-windows-11) below, then run the installer again.
 4. Headstart opens in its own window and walks you through setup.
 
 Closing the window keeps Headstart running in the tray (the small icons by the clock; you may need
@@ -72,6 +76,22 @@ From the tray menu you can also:
 Your data stays on your PC, in `%LOCALAPPDATA%\Headstart`. Uninstalling (Settings → Apps) asks
 whether to delete it too; the answer defaults to No.
 
+### Smart App Control (Windows 11)
+
+Smart App Control is a Windows 11 protection that blocks every app that is not code-signed, and
+Headstart is not yet. It has no exception for a single app, so Headstart can only be installed and run
+while it is off. Many PCs already have it off; you only need this if it blocked the installer.
+
+**To turn it off:** open the Start menu, search for **Windows Security**, then **App & browser
+control** → **Smart App Control settings** → **Off**. Then run the installer again.
+
+**To turn it back on:** the same page → **On**. Do this only once you have stopped using Headstart
+(uninstall it first): while Smart App Control is on, Windows blocks Headstart every time it starts.
+With recent Windows updates you can switch it back on whenever you like; on an older PC the option may
+be greyed out until you run Windows Update, and on some PCs Microsoft allows it only after resetting
+Windows. While it is off, Microsoft Defender's virus protection and SmartScreen keep protecting your
+PC as usual.
+
 ## Install on a Mac (the app)
 
 Needs macOS 13.5 (Ventura) or newer, on an Apple silicon or Intel Mac.
@@ -87,12 +107,22 @@ Needs macOS 13.5 (Ventura) or newer, on an Apple silicon or Intel Mac.
    your file in `SHA256SUMS.txt` on the release page.
 4. Open the disk image and drag **Headstart** onto **Applications**. Always open it from
    Applications: started from the disk image or Downloads, it asks you to move it first.
-5. Open Headstart. It is not signed with an Apple Developer ID yet, so macOS says it cannot check it
-   for malicious software. This is expected, and you do it once per new version:
-   - **macOS 15 or newer:** click **Done**. Open System Settings → **Privacy & Security**, scroll down
-     to the message about Headstart and click **Open Anyway**, then confirm with your Mac password.
+5. Open Headstart. It is not signed with an Apple Developer ID yet (that costs $99 a year), so the
+   first time macOS says **"Headstart" Not Opened: Apple could not verify "Headstart" is free of
+   malware…**. This is expected. Approve it once per new version:
+   - **macOS 15 or newer:**
+     1. Click **Done**, not **Move to Trash**.
+     2. Open **System Settings** → **Privacy & Security** and scroll down to the **Security** section.
+        It says **"Headstart" was blocked to protect your Mac.** Click **Open Anyway**.
+     3. Enter your Mac password (or use Touch ID), then click **Open Anyway** once more.
+
+     The button shows for about an hour after macOS blocks the app. If it is not there, open Headstart
+     again, click **Done**, and go back to Privacy & Security.
    - **macOS 13.5 or 14:** Control-click (or right-click) Headstart in Applications, choose **Open**,
      then **Open** again.
+
+   This approves Headstart alone. macOS keeps checking every other app as before, so there is
+   nothing to switch back on afterwards.
 6. Headstart opens in its own window and walks you through setup. macOS adds it to your Login
    Items so it starts when you log in, and asks once whether it may send notifications.
 

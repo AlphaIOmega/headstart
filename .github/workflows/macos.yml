@@ -181,9 +181,10 @@ jobs:
           3. Open the disk image and drag **Headstart** onto **Applications**.
           4. Open Headstart from Applications. macOS says it cannot check it for malicious software, because
              it is not signed with an Apple Developer ID:
-             - macOS 15 or newer: click **Done**, then System Settings → Privacy & Security → **Open Anyway**.
+             - macOS 15 or newer: click **Done** (not Move to Trash), then System Settings → Privacy &
+               Security → scroll to **Security** → **Open Anyway**, enter your password, **Open Anyway**.
              - macOS 13.5 or 14: Control-click Headstart → **Open** → **Open**.
-             This is needed once per new version.
+             This is needed once per new version, and approves Headstart alone.
 
           Headstart lives in the menu bar (binoculars icon). Your data stays on your Mac in
           ~/Library/Application Support/Headstart; its saved passwords and keys are locked with a key kept
