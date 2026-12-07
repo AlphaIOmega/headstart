@@ -85,7 +85,7 @@ function Test-Healthy {
     } catch { return $false }                         # a half-written file or a missing field: not yet
 }
 
-function Get-HeadstartProcesses {
+function Get-HeadstartProcesses {   # callers wrap it in @(): PowerShell returns an empty list as $null
     return @(Get-CimInstance Win32_Process -Filter "Name = 'Headstart.exe'" |
              Where-Object { $_.ExecutablePath -eq $Exe })
 }
@@ -151,7 +151,7 @@ try {
     Step "Headstart.exe --quit stops the tray app and its engine"
     $code = Start-Waited $Exe @("--quit") 60
     if ($code -ne 0) { Fail "--quit exit code $code" }
-    Wait-Until { (Get-HeadstartProcesses).Count -eq 0 } 30 "every Headstart.exe process to exit"
+    Wait-Until { @(Get-HeadstartProcesses).Count -eq 0 } 30 "every Headstart.exe process to exit"
     if (Test-Path (Join-Path $Home1 "data\runtime.json")) { Fail "runtime.json left behind after --quit" }
 
     Step "Silent uninstall keeps the person's data"
