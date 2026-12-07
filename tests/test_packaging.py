@@ -147,6 +147,12 @@ def test_workflow_pins_actions_and_keeps_the_token_read_only(workflow):
     release = wf["jobs"]["release"]
     assert release["if"].startswith("startsWith(github.ref, 'refs/tags/v')")
     assert "bash packaging/release-draft.sh" in release["steps"][-1]["run"]
+    # Nothing reaches a draft release unless every other job (all tests, every build) passed first.
+    def upstream(job):
+        needs = wf["jobs"][job].get("needs", [])
+        needs = [needs] if isinstance(needs, str) else needs
+        return set(needs).union(*(upstream(n) for n in needs))
+    assert upstream("release") == set(wf["jobs"]) - {"release"}
     # Both workflows add to one draft; a shared group makes them take turns editing it.
     assert release["concurrency"] == {"group": "release-${{ github.ref_name }}", "cancel-in-progress": False}
     # Secrets appear only in a step's env (never pasted into a script), and never on pull requests.
