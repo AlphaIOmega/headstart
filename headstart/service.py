@@ -31,14 +31,20 @@ UNIT, WATCHDOG_UNIT = "headstart", "headstart-watchdog"
 TASK, WATCHDOG_TASK = "Headstart", "Headstart Watchdog"
 
 
-APP_MANAGED = ("The Headstart app runs and restarts Headstart itself. Use its tray icon (Restart engine, "
-               "Start when I sign in) instead of the service commands.")
+def _app_managed() -> str:
+    where = ("its menu-bar icon (Restart engine, Start at login)" if sys.platform == "darwin"
+             else "its tray icon (Restart engine, Start when I sign in)")
+    return f"The Headstart app runs and restarts Headstart itself. Use {where} instead of the service commands."
+
+
+APP_MANAGED = _app_managed()
 
 
 def desktop_app() -> bool:
-    """Running inside the Windows app (Headstart.exe / headstart-cli.exe), where the tray supervises the
-    engine and starts at sign-in; the Task Scheduler service below is for source installs only."""
-    return os.environ.get("HEADSTART_APP") == "windows"
+    """Running inside a desktop app (Windows: Headstart.exe / headstart-cli.exe; Mac: Headstart.app's
+    headstart-engine), where the app supervises the engine and starts at sign-in; the launchd, systemd and
+    Task Scheduler services below are for source installs only."""
+    return os.environ.get("HEADSTART_APP") in ("windows", "mac")
 
 
 def _desktop_status(root: Path) -> dict:
@@ -46,7 +52,7 @@ def _desktop_status(root: Path) -> dict:
     from .desktop.supervisor import check_health
     info = read_runtime(root)
     running = bool(info) and check_health(info["port"], info["instance"])
-    return {"system": "windows", "installed": True, "running": running, "pid": info.get("pid") if running else None,
+    return {"system": system(), "installed": True, "running": running, "pid": info.get("pid") if running else None,
             "app": True, "detail": "running in the Headstart app" if running else "the Headstart app is not running"}
 
 
@@ -459,6 +465,8 @@ def _same_folder(a, b) -> bool:
 def restart_hint() -> str:
     """The command a person types to restart Headstart, for alerts and messages."""
     if desktop_app():
+        if os.environ.get("HEADSTART_APP") == "mac":
+            return "click the Headstart icon in the menu bar, then Restart engine"
         return "right-click the Headstart icon in the taskbar tray, then Restart engine"
     return "headstart service restart"
 

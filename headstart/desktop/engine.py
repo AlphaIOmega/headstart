@@ -1,8 +1,14 @@
-"""The engine process (`Headstart.exe --engine`): scanner, AI workers and the dashboard.
+"""The engine process: scanner, AI workers and the dashboard.
 
-Started and supervised by the tray app (shell.py). It binds the dashboard socket itself, exclusively, then
-writes data\\runtime.json (port, pid, a random instance id) once the dashboard accepts connections. It stops
-when the tray sets the event `Local\\Headstart.EngineStop.<engine pid>`, or when the tray process goes away.
+Windows: `Headstart.exe --engine`, started and supervised by the tray app (shell.py). It stops when the tray
+sets the event `Local\\Headstart.EngineStop.<engine pid>`, or when the tray process goes away.
+
+Mac: `headstart-engine --engine --control`, started and supervised by the Swift menu-bar app. It talks to
+the app over two inherited pipes (control.py): the first line it reads is the Keychain settings key, and it
+stops on a "stop" command, on SIGTERM, or when the pipe closes because the app has gone.
+
+Either way it binds the dashboard socket itself, then writes data/runtime.json (port, pid, a random
+instance id) once the dashboard accepts connections.
 """
 from __future__ import annotations
 
@@ -106,10 +112,45 @@ def setup_logging(home: Path, name: str = "headstart.log") -> None:
     root.setLevel(logging.INFO)
 
 
-def run(parent_pid: int | None = None, smoke: bool = False) -> int:
+def run(parent_pid: int | None = None, smoke: bool = False, control: bool = False) -> int:
     home = paths.prepare()
     setup_logging(home)
     import asyncio
+
+    # A stop can arrive before the dashboard is up (the person quits during start-up): remember it and act
+    # as soon as the shutdown function exists.
+    state = {"shutdown": None, "stop": False}
+    lock = threading.Lock()
+
+    def request_stop():
+        with lock:
+            state["stop"] = True
+            fn = state["shutdown"]
+        if fn:
+            fn()
+
+    chan = None
+    if paths.is_mac() and not control:
+        # The Mac engine's secrets need the key only the app holds, so it runs only under the app. The build
+        # machine's smoke test is the exception: it runs in a scratch folder with a throwaway key.
+        if not (smoke and os.environ.get("HEADSTART_HOME")):
+            log.error("the Mac engine runs only under the Headstart app (or as --smoke in a scratch folder)")
+            print("The Headstart engine is started by the Headstart app. Open Headstart instead.", file=sys.stderr)
+            return 2
+        from . import macsecrets
+        macsecrets.set_key(os.urandom(macsecrets.KEY_BYTES))
+    if control:
+        # Mac app: the settings key comes first, before anything reads config.yaml (its secrets need it).
+        from . import macsecrets
+        from .control import Channel, open_pipes
+        inp, out = open_pipes()
+        chan = Channel(inp, out, handlers={}, on_eof=request_stop)
+        key, connected = chan.read_key()
+        if not connected:
+            log.info("the Headstart app went away before the engine started")
+            return 0
+        if key:
+            macsecrets.set_key(key)
 
     from .. import __version__, daemon, db
     from ..config import load_config
@@ -133,6 +174,8 @@ def run(parent_pid: int | None = None, smoke: bool = False) -> int:
     dash["port"] = port                                  # in memory only: config.yaml is not rewritten
     if host in ("127.0.0.1", "localhost", "::1"):
         dash["public_url"] = f"http://127.0.0.1:{port}"
+    else:
+        dash["public_url"] = phone_url(str(dash.get("public_url") or ""), port)
     instance = secrets.token_hex(16)
     cfg["_instance"] = instance
     pid = os.getpid()
@@ -142,22 +185,14 @@ def run(parent_pid: int | None = None, smoke: bool = False) -> int:
         write_runtime(home, {"port": port, "pid": pid, "instance": instance, "version": __version__,
                              "started": time.time()})
         log.info("Headstart %s engine listening on %s:%s", __version__, host, port)
+        if chan:
+            from .prefs import phone_access_on
+            chan.send("listening", port=port, instance=instance, version=__version__,
+                      phone=phone_access_on(cfg), public_url=str(dash.get("public_url") or ""))
         if smoke:
             ok = _smoke_check(port, instance)
             result["code"] = 0 if ok else 3
             shutdown()
-
-    # A stop can arrive before the dashboard is up (the person quits during start-up): remember it and act
-    # as soon as the shutdown function exists.
-    state = {"shutdown": None, "stop": False}
-    lock = threading.Lock()
-
-    def request_stop():
-        with lock:
-            state["stop"] = True
-            fn = state["shutdown"]
-        if fn:
-            fn()
 
     def remember(shutdown):
         with lock:
@@ -168,6 +203,9 @@ def run(parent_pid: int | None = None, smoke: bool = False) -> int:
             return
         on_listening(shutdown)
 
+    if chan:
+        chan.handlers.update(control_handlers(cfg, port, request_stop))
+        chan.start()
     _watch_for_stop(request_stop, parent_pid)
 
     try:
@@ -178,8 +216,79 @@ def run(parent_pid: int | None = None, smoke: bool = False) -> int:
             sock.close()
         except OSError:
             pass
+        if chan:
+            chan.send("stopping")
+            end_children()
     log.info("engine stopped (code %s)", result["code"])
     return result["code"]
+
+
+def phone_url(current: str, port: int) -> str:
+    """public_url while phone access is on. A URL the person set to a name (a Tailscale address, say) is kept
+    as is. One pointing at an IP address, or none, is rebuilt from this computer's LAN address and the port
+    actually in use: the configured port may have been busy, and the LAN address may have changed."""
+    from urllib.parse import urlsplit
+    import ipaddress
+    try:
+        hostname = urlsplit(current).hostname or ""
+    except ValueError:
+        hostname = ""
+    if hostname and hostname != "localhost":
+        try:
+            ipaddress.ip_address(hostname)
+        except ValueError:
+            return current                           # a name the person chose: keep it
+    from ..cli import _lan_ip
+    return f"http://{_lan_ip()}:{port}"
+
+
+def control_handlers(cfg, port: int, request_stop) -> dict:
+    """The Mac app's commands (control.py). Each returns the fields of its reply."""
+    from .. import __version__, onboarding
+
+    def entry_key(_msg):
+        return {"key": onboarding.new_entry_key(minutes=2)}
+
+    def set_phone(msg):
+        on = msg.get("on") is True
+        from ..config import load_config
+        fresh = load_config(fresh=True)
+        configured = int(fresh["dashboard"].get("port") or 8765)
+        if on:
+            url = phone_url("", port)
+            onboarding.save_settings(fresh, {"dashboard": {"host": "0.0.0.0", "public_url": url}})
+            return {"on": True, "url": url, "password": str(fresh["dashboard"].get("password") or "")}
+        onboarding.save_settings(fresh, {"dashboard": {"host": "127.0.0.1",
+                                                      "public_url": f"http://127.0.0.1:{configured}"}})
+        return {"on": False}
+
+    def check_updates(_msg):
+        from . import build_info
+        from .updates import check
+        return {"found": check(build_info.REPO, __version__) if build_info.REPO else None}
+
+    def stop(_msg):
+        log.info("stop requested by the Headstart app")
+        request_stop()
+        return {}
+
+    return {"entry_key": entry_key, "set_phone": set_phone, "check_updates": check_updates, "stop": stop}
+
+
+def end_children() -> None:
+    """Mac: the app starts the engine as the leader of its own process group, so browsers and AI command
+    tools the engine started are in that group. Ask them all to stop. Does nothing unless this process
+    really leads its group, so it can never signal the app or anything else."""
+    if os.name == "nt" or os.getpgrp() != os.getpid():
+        return
+    import signal
+    old = signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    try:
+        os.killpg(os.getpgrp(), signal.SIGTERM)
+    except OSError:
+        pass
+    finally:
+        signal.signal(signal.SIGTERM, old)
 
 
 def _smoke_check(port: int, instance: str) -> bool:

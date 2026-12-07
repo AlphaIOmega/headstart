@@ -14,6 +14,14 @@
 </div>
 <p class="sub">A separate watchdog (set up by `headstart service install`) pushes to your phone if the heartbeat goes quiet for {{ ops_cfg.heartbeat_stale_minutes }} minutes.{% if ops_cfg.healthcheck_url %} Each heartbeat also pings your outside check, so you hear about it even if the whole Headstart computer is down.{% else %} For a warning even when the whole Headstart computer is off, add an outside check (for example a free healthchecks.io check) as ops.healthcheck_url.{% endif %}</p>
 <p class="sub"><a href="/log">Open the log</a> to see when each board was searched, every push and AI call, and anything that went wrong.</p>
+<h2 id="browser">Browser for PDFs and forms</h2>
+{% set bj = browser.job %}
+{% if bj.state == "running" %}<div class="alert warn" role="status" data-poll-reload="/system/browser/state">Downloading Chromium (a few hundred MB). This takes a few minutes; the page reloads when it is done.</div>
+{% elif bj.state == "failed" %}<div class="alert bad" role="alert">The download did not finish: {{ bj.error }}. Check the internet connection and try again.</div>
+{% elif bj.state == "done" %}<div class="alert good" role="status">Chromium is ready. Résumé PDFs and form prefill use it from now on.</div>{% endif %}
+<p class="sub">{{ app_name() }} uses <b>{{ browser.detail }}</b> to print résumés to PDF, read careers pages and prefill application forms (it never submits them).</p>
+{% if browser.offer and bj.state != "running" %}<p class="sub">This Mac has neither Google Chrome nor Microsoft Edge. Download Chromium for {{ app_name() }} to use (only for these jobs, kept in {{ app_name() }}'s own folder), or install Google Chrome and restart {{ app_name() }}.</p>
+<form method="post" action="/system/browser" class="actions"><button class="btn small">Download Chromium</button></form>{% endif %}
 <table style="max-width:30rem">{% for k, v in periodic.items() %}<tr><td>{{ k|replace("_", " ") }}</td><td class="dim">{{ (v|clock ~ " ago") if v else "not yet" }}</td></tr>{% endfor %}</table>
 
 </section>

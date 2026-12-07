@@ -127,8 +127,9 @@ def test_installer_stays_per_user_and_keeps_data():
         assert flag in (ROOT / "headstart/desktop/main.py").read_text()
 
 
-def test_workflow_pins_actions_and_keeps_the_token_read_only():
-    text = (ROOT / ".github/workflows/windows.yml").read_text()
+@pytest.mark.parametrize("workflow", ["windows.yml", "macos.yml"])
+def test_workflow_pins_actions_and_keeps_the_token_read_only(workflow):
+    text = (ROOT / ".github/workflows" / workflow).read_text()
     wf = yaml.safe_load(text)
     on = wf.get("on", wf.get(True))                  # YAML 1.1 reads a bare `on:` key as True
     assert "pull_request_target" not in on and "workflow_run" not in on
@@ -143,8 +144,29 @@ def test_workflow_pins_actions_and_keeps_the_token_read_only():
             assert "${{ github.event" not in step.get("run", "") and "${{ github.head_ref" not in step.get("run", "")
         if name != "release":
             assert "permissions" not in job, f"{name} must not widen the token"
-    assert wf["jobs"]["release"]["if"].startswith("startsWith(github.ref, 'refs/tags/v')")
-    assert "--draft" in wf["jobs"]["release"]["steps"][-1]["run"]
+    release = wf["jobs"]["release"]
+    assert release["if"].startswith("startsWith(github.ref, 'refs/tags/v')")
+    assert "bash packaging/release-draft.sh" in release["steps"][-1]["run"]
+    # Both workflows add to one draft; a shared group makes them take turns editing it.
+    assert release["concurrency"] == {"group": "release-${{ github.ref_name }}", "cancel-in-progress": False}
+    # Secrets appear only in a step's env (never pasted into a script), and never on pull requests.
+    for name, job in wf["jobs"].items():
+        for step in job["steps"]:
+            assert "secrets." not in step.get("run", "")
+            for value in (step.get("env") or {}).values():
+                if "secrets." in str(value):
+                    assert step.get("if") == "github.event_name != 'pull_request'" or \
+                        "github.event_name != 'pull_request' && secrets." in str(value), f"{name}: {step.get('name')}"
+
+
+def test_release_script_only_makes_drafts():
+    script = (ROOT / "packaging/release-draft.sh").read_text()
+    code = "\n".join(l for l in script.splitlines() if not l.lstrip().startswith("#"))
+    assert "gh release create" in code and "--draft" in code
+    assert 'already published; not changing it' in code
+    code = code.replace("already published; not changing it", "")
+    assert "--draft=false" not in code and "--latest" not in code and "publish" not in code.lower()
+    assert "set -euo pipefail" in code
 
 
 def test_build_output_is_not_committed():

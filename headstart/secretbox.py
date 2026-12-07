@@ -1,14 +1,16 @@
-"""Secrets in config.yaml, encrypted with the person's Windows login (DPAPI).
+"""Secrets in config.yaml, encrypted at rest.
 
 On Windows, the values at SECRET_PATHS are written as "dpapi:v1:<base64>". Only the same Windows account
-on the same computer can decrypt them, so a copy of the settings file (a backup, a zip sent to someone
-"to look at the logs") does not carry a usable API key or password. A value that cannot be decrypted
-reads as blank, and Setup asks for it again.
+on the same computer can decrypt them. In the Mac app (HEADSTART_APP=mac) they are written as
+"kc:v1:<base64>", sealed with a settings key the app keeps in the login Keychain (desktop/macsecrets.py).
+Either way a copy of the settings file (a backup, a zip sent to someone "to look at the logs") does not
+carry a usable API key or password. A value that cannot be decrypted reads as blank, and Setup asks for it
+again; a save made meanwhile keeps the stored value as it was (keep_unreadable).
 
-On macOS and Linux nothing changes: values stay plain in a file only its owner can read (0600).
+Source installs on macOS and Linux are unchanged: values stay plain in a file only its owner can read (0600).
 
-This is protection at rest. A program already running as the same Windows user can ask DPAPI to decrypt,
-exactly as Headstart does; that is outside what any per-user app can defend against.
+This is protection at rest. A program already running as the same person can ask DPAPI or the Keychain to
+decrypt; that is outside what any per-user app can defend against.
 """
 from __future__ import annotations
 
@@ -16,6 +18,7 @@ import base64
 import copy
 import logging
 import os
+import sys
 
 log = logging.getLogger(__name__)
 
@@ -33,14 +36,34 @@ SECRET_PATHS: tuple[tuple[str, ...], ...] = (
 _ENTROPY = b"Headstart settings secret v1"
 
 
+MAC_PREFIX = "kc:v1:"
+PREFIXES = (PREFIX, MAC_PREFIX)
+
+
+class SecretsUnavailable(ValueError):
+    """A new or changed secret would have to be written in plain text (the Mac app's Keychain key is not
+    in this process). Nothing was written."""
+
+
 def _on_windows() -> bool:
     return os.name == "nt"
 
 
+def _mac_app() -> bool:
+    return sys.platform == "darwin" and os.environ.get("HEADSTART_APP") == "mac"
+
+
 def available() -> bool:
-    """Encrypt when writing? Windows only. HEADSTART_PLAIN_SECRETS=1 turns it off (for a person who keeps
-    their settings in a password manager and wants a readable file)."""
+    """Encrypt when writing? On Windows and in the Mac app. HEADSTART_PLAIN_SECRETS=1 turns it off on
+    Windows (for a person who keeps their settings in a password manager and wants a readable file). The Mac
+    app ignores it: its settings key never leaves the Keychain and the engine, so there is nothing to gain."""
+    if _mac_app():
+        return True
     return _on_windows() and os.environ.get("HEADSTART_PLAIN_SECRETS") != "1"
+
+
+def sealed(value) -> bool:
+    return isinstance(value, str) and value.startswith(PREFIXES)
 
 
 # ---- DPAPI through ctypes (Windows) ----------------------------------------------------------------
@@ -93,6 +116,14 @@ def protect(value: str) -> str:
 
 def unprotect(value: str) -> str:
     """The plain value of an encrypted one. Raises ValueError when it cannot be decrypted here."""
+    if value.startswith(MAC_PREFIX):
+        from .desktop import macsecrets
+        try:
+            return macsecrets.unseal(value)
+        except macsecrets.Unavailable:
+            raise ValueError("sealed with the Mac app's Keychain key, which this program does not have") from None
+        except ValueError as e:
+            raise ValueError(f"cannot be decrypted with this Mac's Headstart key ({e})") from None
     if not value.startswith(PREFIX):
         return value
     if not _on_windows():
@@ -114,18 +145,66 @@ def _get(d: dict, path: tuple[str, ...]):
     return d, path[-1]
 
 
-def seal(data: dict) -> dict:
-    """A copy of `data` with plain secrets encrypted (Windows), ready to write to config.yaml."""
+def _seal_value(value: str) -> str:
+    if _mac_app():
+        from .desktop import macsecrets
+        return macsecrets.seal(value)
+    return protect(value)
+
+
+def seal(data: dict, previous: dict | None = None) -> dict:
+    """A copy of `data` with plain secrets encrypted, ready to write to config.yaml.
+
+    In the Mac app without its Keychain key (the command-line tool run from Terminal, or a refused Keychain),
+    a plain secret that `previous` (the file as read) already held plainly is left as it was, and any other
+    plain secret raises SecretsUnavailable: a new secret is never written in plain text."""
     out = copy.deepcopy(data or {})
     if not available():
         return out
+    no_key = False
+    if _mac_app():
+        from .desktop import macsecrets
+        no_key = not macsecrets.has_key()
     for path in SECRET_PATHS:
         parent, key = _get(out, path)
         if parent is None or key not in parent:
             continue
         v = parent[key]
-        if isinstance(v, str) and v and not v.startswith(PREFIX):
-            parent[key] = protect(v)
+        if isinstance(v, str) and v and not sealed(v):
+            if no_key:
+                before_parent, before_key = _get(previous or {}, path)
+                if before_parent is not None and before_parent.get(before_key) == v:
+                    continue
+                raise SecretsUnavailable(
+                    f"{'.'.join(path)} cannot be saved here: the Headstart app's Keychain key is not available. "
+                    "Change it in the Headstart app instead.")
+            parent[key] = _seal_value(v)
+    return out
+
+
+def keep_unreadable(out: dict, previous: dict, changes: dict) -> dict:
+    """After a save: every secret that was stored encrypted, could not be decrypted here, and was not part
+    of `changes` goes back into `out` exactly as it was stored. Without this, saving any other setting while
+    the key is missing (Keychain locked, settings copied from another account) would erase the secret."""
+    for path in SECRET_PATHS:
+        p_parent, p_key = _get(previous or {}, path)
+        if p_parent is None or not sealed(p_parent.get(p_key)):
+            continue
+        try:
+            unprotect(p_parent[p_key])
+            continue                                  # readable: the merged value is the truth
+        except ValueError:
+            pass
+        c_parent, c_key = _get(changes or {}, path)
+        if c_parent is not None and c_key in c_parent:
+            continue                                  # the person set this secret just now
+        o_parent, o_key = _get(out, path)
+        if o_parent is None:
+            node = out
+            for k in path[:-1]:
+                node = node.setdefault(k, {})
+            o_parent, o_key = node, path[-1]
+        o_parent[o_key] = p_parent[p_key]
     return out
 
 
@@ -138,7 +217,7 @@ def unseal(data: dict) -> dict:
         if parent is None or key not in parent:
             continue
         v = parent[key]
-        if isinstance(v, str) and v.startswith(PREFIX):
+        if sealed(v):
             try:
                 parent[key] = unprotect(v)
             except ValueError as e:

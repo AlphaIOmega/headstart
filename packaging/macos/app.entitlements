@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Headstart (the Swift menu-bar app): Hardened Runtime with no exceptions. The window's web content runs
+     in WebKit's own processes, so the app itself needs no JIT or unsigned memory. -->
+<plist version="1.0">
+<dict>
+</dict>
+</plist>

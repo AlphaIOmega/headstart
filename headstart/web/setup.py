@@ -632,6 +632,10 @@ def register(app: FastAPI, h) -> None:
 
     # ---- 10. try it -----------------------------------------------------------------------------
 
+    def browser_status(c):
+        from .. import browser
+        return browser.status(c)
+
     @app.get("/setup/finish", response_class=HTMLResponse)
     def finish(request: Request, msg: str = ""):
         profile = load_profile(cfg)
@@ -647,7 +651,7 @@ def register(app: FastAPI, h) -> None:
                             "boards": sum(1 for c in watched if c.get("source") and c.get("board")), "companies": len(watched),
                             "topic": bool(cfg["notify"]["ntfy"].get("topic"))},
                    blanks=[label for k, label, _ in ob.ANSWER_FIELDS if not load_answers(cfg).get(k)],
-                   service=service.status())
+                   service=service.status(), browser=browser_status(cfg))
 
     @app.post("/setup/finish/trial")
     def finish_trial():

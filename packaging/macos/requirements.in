@@ -1,0 +1,22 @@
+# Everything the Mac build installs, locked with hashes into requirements.lock by:
+#   MACOSX_DEPLOYMENT_TARGET=13.0 uv pip compile packaging/macos/requirements.in --python-version 3.12 \
+#     --python-platform aarch64-apple-darwin --generate-hashes --exclude-newer <date two weeks ago> \
+#     -o packaging/macos/requirements.lock
+# The lock carries the hash of every file of each pinned version, so the Intel build installs from it too
+# (compiling for x86_64-apple-darwin gives the same pins and hashes; tests/test_packaging.py keeps them in step).
+# Keep the first block in step with [project] dependencies in pyproject.toml (tests/test_packaging.py checks).
+fastapi
+uvicorn
+httpx
+pyyaml
+python-docx
+jinja2
+python-multipart
+pypdf
+playwright
+click
+anthropic
+tzdata
+# build and test only (not shipped)
+pyinstaller>=6.22,<7
+pytest

@@ -24,10 +24,10 @@ while the posting is still new.
 ## What you need
 
 - A Windows 10 or 11, Mac or Linux computer that stays on (a laptop that sleeps will miss postings
-  while it sleeps). On Windows, the Headstart app needs nothing else installed. On Mac and Linux
-  you need Python 3.11 or newer, from <https://www.python.org/downloads/>. Installing on Mac has
-  been tested; the Windows app is built and checked automatically on a clean Windows machine for
-  every release; the Linux script has not been run yet, so expect to nudge something there.
+  while it sleeps). The Windows and Mac apps need nothing else installed; each is built and checked
+  automatically on clean machines for every release. On Linux you need Python 3.11 or newer, from
+  <https://www.python.org/downloads/>; the Linux script has not been run yet, so expect to nudge
+  something there.
 - One AI to do the reading and writing. Any of these works; setup walks you through each:
   - a **Claude subscription** (through the Claude Code app), tested;
   - a **Claude, OpenAI or Gemini API key** (pay per use, usually cents per role);
@@ -74,11 +74,57 @@ From the tray menu you can also:
 Your data stays on your PC, in `%LOCALAPPDATA%\Headstart`. Uninstalling (Settings → Apps) asks
 whether to delete it too; the answer defaults to No.
 
-## Install on Mac or Linux (or Windows from source)
+## Install on a Mac (the app)
+
+Needs macOS 13.5 (Ventura) or newer, on an Apple silicon or Intel Mac.
+
+1. Check which kind of Mac you have: Apple menu → **About This Mac**. If it lists a **Chip** called
+   Apple M1, M2 or later, you want the **apple-silicon** download; if it lists an Intel
+   **Processor**, the **intel** one.
+2. From the project's **Releases** page on GitHub, download `Headstart-<version>-apple-silicon.dmg`
+   or `Headstart-<version>-intel.dmg`. Not the green **Code → Download ZIP** button: that is the
+   source code.
+3. Optional, but it proves the file is the real one: open Terminal and run
+   `shasum -a 256 ~/Downloads/Headstart-*.dmg`. The long number it prints must match the line for
+   your file in `SHA256SUMS.txt` on the release page.
+4. Open the disk image and drag **Headstart** onto **Applications**. Always open it from
+   Applications: started from the disk image or Downloads, it asks you to move it first.
+5. Open Headstart. It is not signed with an Apple Developer ID yet, so macOS says it cannot check it
+   for malicious software. This is expected, and you do it once per new version:
+   - **macOS 15 or newer:** click **Done**. Open System Settings → **Privacy & Security**, scroll down
+     to the message about Headstart and click **Open Anyway**, then confirm with your Mac password.
+   - **macOS 13.5 or 14:** Control-click (or right-click) Headstart in Applications, choose **Open**,
+     then **Open** again.
+6. Headstart opens in its own window and walks you through setup. macOS adds it to your Login
+   Items so it starts when you log in, and asks once whether it may send notifications.
+
+Headstart lives in the menu bar at the top of the screen (a binoculars icon); there is no Dock icon.
+Closing the window keeps it running there. Click the icon for its menu, including **Quit
+Headstart**, **Start at login** and **Uninstall Headstart…**.
+
+From that menu you can also:
+
+- **Phone access.** Off at first, so only this Mac can open Headstart. Turn it on to open the
+  dashboard from your phone on your home Wi-Fi. If the macOS firewall is on, macOS asks once whether
+  headstart-engine may accept incoming connections: click **Allow**. Away from home, use a private
+  network such as Tailscale.
+- **Keep awake while plugged in.** On by default. On battery your Mac sleeps as usual, and a sleeping
+  Mac misses new postings. Closing a laptop's lid sleeps it regardless, unless it is plugged in and
+  using an external display.
+- **Check for updates.** Headstart checks GitHub once a day and tells you when a new version is out.
+  It never downloads or installs anything itself: you download the new disk image, quit Headstart,
+  drag the new one into Applications (Replace), and your data carries over.
+
+Your data stays on your Mac, in `~/Library/Application Support/Headstart`. Saved passwords and keys
+in it are locked with a key kept in your login Keychain, so a copy of the folder on its own reveals
+none of them. **Uninstall Headstart…** in the menu moves the app to the Trash and asks whether to
+remove your data too; that box starts unticked.
+
+## Install on Linux (or Mac or Windows from source)
 
 Unzip the folder somewhere it can stay (not Downloads), open a terminal in it, and paste one line.
 
-**Mac or Linux**
+**Linux or Mac from source** (most Mac users want the app above instead)
 
 ```bash
 ./setup.sh
@@ -135,7 +181,10 @@ You can reopen any step later from **More → Setup**.
 Run these in the Headstart folder (`.venv\Scripts\python -m headstart …` on Windows from source).
 With the Windows app, the same tool is `headstart-cli.exe` in
 `%LOCALAPPDATA%\Programs\Headstart`; `headstart-cli doctor` is the one you will want if something
-seems wrong. Start, stop and restart from the tray menu instead of `service`.
+seems wrong. With the Mac app, it is
+`/Applications/Headstart.app/Contents/Resources/engine/headstart-engine` (the first time, macOS asks
+whether it may use the Headstart key in your Keychain: **Always Allow** is fine). With either app,
+start, stop and restart from the tray or menu-bar menu instead of `service`.
 
 ```
 .venv/bin/headstart doctor            check that everything is working
@@ -148,7 +197,8 @@ seems wrong. Start, stop and restart from the tray menu instead of `service`.
 
 Your data lives in two folders: `config/` (settings, career bank, answers) and `data/`
 (database, drafted documents, logs), inside the Headstart folder, or inside
-`%LOCALAPPDATA%\Headstart` with the Windows app. Back those up; delete them to start over.
+`%LOCALAPPDATA%\Headstart` with the Windows app and `~/Library/Application Support/Headstart` with the
+Mac app. Back those up; delete them to start over.
 
 ## Passing it on
 

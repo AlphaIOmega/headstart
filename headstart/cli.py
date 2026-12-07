@@ -189,7 +189,10 @@ def doctor(ctx, no_ai, fix):
             b.close()
         rows.append((True, browser_name, "launches (PDFs and form prefill)"))
     except Exception as e:
-        fix = f"is {browser_name} installed?" if channel else "run `playwright install chromium`"
+        from . import browser as _browser
+        fix = (f"is {browser_name} installed?" if channel else
+               "in Headstart: More → System → Download Chromium" if _browser.mac_app() else
+               "run `playwright install chromium`")
         rows.append((False, browser_name, f"{fix} ({str(e).splitlines()[0][:80]})"))
 
     rows += selfcheck.agent_rows(cfg) + selfcheck.lane_rows(cfg) + selfcheck.watchdog_rows(cfg)

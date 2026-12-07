@@ -123,7 +123,8 @@ def test_firewall_ports_match_the_engine_range():
 
 # ---- first-run settings and the app's own preferences --------------------------------------------------
 
-def test_first_run_makes_the_dashboard_local_only_with_a_password(cfg, tmp_path):
+def test_first_run_makes_the_dashboard_local_only_with_a_password(cfg, tmp_path, monkeypatch):
+    monkeypatch.setattr(prefs, "default_browser_channel", lambda: "msedge")
     p = prefs.Prefs(tmp_path / "desktop.json")
     cfg["dashboard"]["password"] = ""
     made = prefs.apply_first_run_defaults(cfg, p)
@@ -238,6 +239,8 @@ def test_supervisor_never_trusts_a_runtime_file_from_another_process(tmp_path):
 
 
 @pytest.mark.skipif(os.name == "nt", reason="on Windows the build machine's install test runs the real app")
+@pytest.mark.skipif(sys.platform == "darwin", reason="the Mac engine runs only under the Mac app's control "
+                                                    "pipes (test_mac_engine_runs_under_control_pipes)")
 def test_supervisor_runs_a_real_engine_and_stops_it(tmp_path, monkeypatch):
     monkeypatch.setenv("HEADSTART_HOME", str(tmp_path))
     # The engine is a child process started in the data folder: it finds this checkout through PYTHONPATH,

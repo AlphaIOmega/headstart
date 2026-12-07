@@ -71,7 +71,7 @@ def _newest_source() -> float:
 
 
 def _app_rows(cfg: Config) -> list[Row]:
-    """Inside the Windows app: is the engine the tray started answering, and is the scanner alive?"""
+    """Inside a desktop app: is the engine the app started answering, and is the scanner alive?"""
     from . import ops, service
     st = service.status(root=cfg.root)
     rows: list[Row] = [(st["running"], "Headstart app", st["detail"] + (f" (pid {st['pid']})" if st.get("pid") else ""))]
@@ -105,6 +105,8 @@ def _other_system_rows(cfg: Config) -> list[Row]:
 def agent_rows(cfg: Config, home: Path | None = None, run=subprocess.run) -> list[Row]:
     """Is the LaunchAgent installed, pointing at this folder, loaded, alive, and running today's code?"""
     from . import service
+    if home is None and service.desktop_app():
+        return _app_rows(cfg)                         # the app runs the engine; LaunchAgents are not ours
     if home is None and service.system() != "mac":
         return _other_system_rows(cfg)
     path = agent_plist(AGENT, home)
@@ -210,7 +212,8 @@ def engine_rows(cfg: Config, live: bool = True, home: Path | None = None, engine
     if provider(cfg) != "claude_code":
         return other_engine_rows(cfg, live=live)
     from . import service
-    mac = home is not None or service.system() == "mac"      # LaunchAgents exist only on macOS
+    # LaunchAgents exist only on macOS, and the Mac app does not use one (its engine has the app's PATH).
+    mac = home is not None or (service.system() == "mac" and not service.desktop_app())
     path = agent_plist(AGENT, home)
     plist = read_plist(path) if mac and path.exists() else None
     env = launchd_env(plist, home) if plist else None

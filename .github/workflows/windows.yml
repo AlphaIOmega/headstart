@@ -1,5 +1,6 @@
 # Tests on Windows and Linux; builds the Windows installer, installs it on a clean runner and checks it
-# end to end; on a version tag (v1.2.3) publishes a DRAFT release with provenance. A person reviews the
+# end to end; on a version tag (v1.2.3) adds the installer to the DRAFT release with provenance
+# (packaging/release-draft.sh; macos.yml adds the Mac disk images to the same draft). A person reviews the
 # draft and presses Publish. Nothing here can publish a release by itself.
 #
 # Supply chain: every action is pinned to a full commit SHA (the comment names the release); Python
@@ -124,11 +125,17 @@ jobs:
     needs: [build]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    concurrency:
+      group: release-${{ github.ref_name }}   # shared with macos.yml: one job edits the draft at a time
+      cancel-in-progress: false
     permissions:
-      contents: write        # create the draft release
+      contents: write        # create or add to the draft release
       id-token: write        # sign the provenance attestation
       attestations: write    # store it
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: headstart-windows
@@ -145,7 +152,7 @@ jobs:
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/Headstart-Setup-*.exe
-      - name: Draft release
+      - name: Add to the draft release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
@@ -169,6 +176,4 @@ jobs:
           Provenance: this file was built by GitHub Actions from tag ${TAG}. Anyone can confirm that with
           \`gh attestation verify ${SETUP} --repo ${REPO}\`.
           EOF
-          gh release create "$TAG" --repo "$REPO" --draft --verify-tag \
-            --title "Headstart ${TAG#v}" --notes-file notes.md \
-            "dist/${SETUP}" dist/SHA256SUMS.txt
+          bash packaging/release-draft.sh "$TAG" notes.md dist/SHA256SUMS.txt "dist/${SETUP}"

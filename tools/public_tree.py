@@ -36,7 +36,7 @@ SKIP_PARTS = {"__pycache__", ".pytest_cache", ".venv", ".venv-build", "data", "c
               "graphify-out", ".mypy_cache", ".ruff_cache"}
 SKIP_SUFFIXES = {".pyc", ".pyo", ".log", ".db", ".sqlite", ".sqlite3", ".bak", ".tmp"}
 SKIP_NAMES = {".DS_Store", "Thumbs.db", "desktop.ini"}
-BINARY_SUFFIXES = {".png", ".ico", ".jpg", ".jpeg", ".gif", ".webp", ".pdf", ".docx", ".zip"}
+BINARY_SUFFIXES = {".png", ".ico", ".icns", ".jpg", ".jpeg", ".gif", ".webp", ".pdf", ".docx", ".zip"}
 BLANK_BUILD_INFO = '"""Written by packaging/windows/stamp.py at build time."""\nREPO = \'\'\nCOMMIT = \'\'\n'
 MIN_NEEDLES = 5          # fewer means the live install has no profile, and the scan would prove nothing
 PHRASE_WORDS = 5         # a run this long from the owner's own lines is theirs, not a coincidence

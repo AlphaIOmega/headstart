@@ -1,0 +1,194 @@
+# Tests on macOS; builds Headstart.app and its disk image natively on an Apple silicon and an Intel runner,
+# checks each end to end; on a version tag (v1.2.3) adds both disk images to the DRAFT release with
+# provenance. A person reviews the draft and presses Publish. Nothing here can publish a release by itself.
+#
+# Supply chain: every action is pinned to a full commit SHA (the comment names the release); Python packages
+# come only from the hash-locked packaging/macos/requirements.lock; the Swift app uses Apple's frameworks
+# only. The token is read-only except in the release job. Pull requests get no secrets and no write access:
+# their builds are ad-hoc signed. The signing identity (a free, self-made certificate, not an Apple
+# Developer ID) reaches only the build job's signing step, on pushes and tags, and is deleted after the build.
+name: macos
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*.*.*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install locked packages (hash-checked)
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check --require-hashes --no-deps -r packaging/macos/requirements.lock
+          python -m pip check
+      - name: Tests
+        env:
+          HEADSTART_TEST_BROWSER_CHANNEL: chrome   # Google Chrome is on the runner, as on most Macs
+        run: python -m pytest -q -ra
+
+  build:
+    needs: [test]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            label: apple-silicon
+          - runner: macos-15-intel
+            label: intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Tools
+        run: |
+          set -euo pipefail
+          sw_vers
+          uname -m
+          swift --version
+          python -c "import platform, sysconfig; print(platform.python_version(), platform.machine(), 'built for macOS', sysconfig.get_config_var('MACOSX_DEPLOYMENT_TARGET'))"
+      - name: Signing identity (pushes and tags only)
+        if: github.event_name != 'pull_request'
+        env:
+          P12_B64: ${{ secrets.MACOS_SIGNING_P12 }}
+          IS_TAG: ${{ startsWith(github.ref, 'refs/tags/') }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$P12_B64" ]]; then
+            if [[ "$IS_TAG" == true ]]; then echo "::error::MACOS_SIGNING_P12 is not set; a release needs it"; exit 1; fi
+            echo "No signing secret: this build is ad-hoc signed."
+            exit 0
+          fi
+          umask 077
+          printf '%s' "$P12_B64" | base64 --decode > "$RUNNER_TEMP/headstart-signing.p12"
+          echo "SIGN_P12=$RUNNER_TEMP/headstart-signing.p12" >> "$GITHUB_ENV"
+      - name: Build
+        env:
+          RELEASE: "1"
+          ALLOW_ADHOC: ${{ startsWith(github.ref, 'refs/tags/') && '0' || '1' }}
+          PYTHON: python
+          HS_REPO: ${{ github.repository }}
+          HS_COMMIT: ${{ github.sha }}
+          SIGN_P12_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.MACOS_SIGNING_P12_PASSWORD || '' }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${SIGN_P12:-}" ]]; then unset SIGN_P12_PASSWORD; fi
+          packaging/macos/build.sh
+          test -f "build/macos/Headstart-$(python -c 'from headstart import __version__ as v; print(v)')-${{ matrix.label }}.dmg"
+      - name: Remove the signing identity
+        if: always()
+        run: rm -f "$RUNNER_TEMP/headstart-signing.p12"
+      - name: Check the app end to end
+        run: packaging/macos/test-app.sh build/macos/Headstart.app build/macos/Headstart-*-${{ matrix.label }}.dmg
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: headstart-macos-${{ matrix.label }}
+          path: |
+            build/macos/Headstart-*.dmg
+            build/macos/SHA256SUMS.txt
+            build/macos/designated-requirement.txt
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: release-${{ github.ref_name }}   # shared with windows.yml: one job edits the draft at a time
+      cancel-in-progress: false
+    permissions:
+      contents: write        # create or add to the draft release
+      id-token: write        # sign the provenance attestation
+      attestations: write    # store it
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: headstart-macos-apple-silicon
+          path: dist/apple-silicon
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: headstart-macos-intel
+          path: dist/intel
+      - name: Check the files and the tag agree
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "tag $TAG is not vMAJOR.MINOR.PATCH"; exit 1; }
+          for label in apple-silicon intel; do
+            test -f "dist/$label/Headstart-${TAG#v}-$label.dmg" || { echo "tag $TAG does not match the built version:"; ls -R dist; exit 1; }
+            (cd "dist/$label" && sha256sum -c SHA256SUMS.txt)
+            cmp "dist/$label/designated-requirement.txt" packaging/macos/designated-requirement.txt
+          done
+          mkdir -p dist/all
+          mv dist/apple-silicon/*.dmg dist/intel/*.dmg dist/all/
+          cat dist/apple-silicon/SHA256SUMS.txt dist/intel/SHA256SUMS.txt > dist/all/SHA256SUMS-mac.txt
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/all/Headstart-*.dmg
+      - name: Add to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          V="${TAG#v}"
+          ARM="Headstart-${V}-apple-silicon.dmg"
+          INTEL="Headstart-${V}-intel.dmg"
+          cat > notes-mac.md <<EOF
+          ## Install on a Mac (macOS 13.5 or newer)
+
+          1. Download the disk image for your Mac. Apple menu → About This Mac: if **Chip** says Apple
+             (M1, M2, …) get **${ARM}**; if **Processor** says Intel get **${INTEL}**.
+          2. Optional but recommended, check it is the real file. In Terminal:
+             \`shasum -a 256 ~/Downloads/Headstart-${V}-*.dmg\` should print the matching line of
+             SHA256SUMS.txt below.
+          3. Open the disk image and drag **Headstart** onto **Applications**.
+          4. Open Headstart from Applications. macOS says it cannot check it for malicious software, because
+             it is not signed with an Apple Developer ID:
+             - macOS 15 or newer: click **Done**, then System Settings → Privacy & Security → **Open Anyway**.
+             - macOS 13.5 or 14: Control-click Headstart → **Open** → **Open**.
+             This is needed once per new version.
+
+          Headstart lives in the menu bar (binoculars icon). Your data stays on your Mac in
+          ~/Library/Application Support/Headstart; its saved passwords and keys are locked with a key kept
+          in your login Keychain.
+
+          Provenance: these files were built by GitHub Actions from tag ${TAG}. Anyone can confirm that with
+          \`gh attestation verify <file> --repo ${REPO}\`.
+          EOF
+          bash packaging/release-draft.sh "$TAG" notes-mac.md dist/all/SHA256SUMS-mac.txt \
+            "dist/all/${ARM}" "dist/all/${INTEL}"

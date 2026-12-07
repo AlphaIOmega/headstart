@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- headstart-engine (the bundled Python program): Hardened Runtime exceptions it is shown to need.
+     disable-library-validation: the engine loads the Python runtime and extension libraries bundled beside it.
+     With a self-made (or ad-hoc) signature there is no Apple Team ID, so library validation, which only
+     accepts Apple's or the same team's libraries, would refuse every one of them. All of them are inside the
+     signed app and sealed by its signature; nothing is loaded from outside it. -->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.cs.disable-library-validation</key><true/>
+</dict>
+</plist>

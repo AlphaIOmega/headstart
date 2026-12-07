@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key><string>en</string>
+	<key>CFBundleDisplayName</key><string>Headstart</string>
+	<key>CFBundleExecutable</key><string>Headstart</string>
+	<key>CFBundleIconFile</key><string>Headstart</string>
+	<key>CFBundleIdentifier</key><string>io.github.alphaiomega.headstart</string>
+	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+	<key>CFBundleName</key><string>Headstart</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleShortVersionString</key><string>@VERSION@</string>
+	<key>CFBundleVersion</key><string>@VERSION@</string>
+	<key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+	<key>LSMinimumSystemVersion</key><string>13.5</string>
+	<key>LSUIElement</key><true/>
+	<key>NSHighResolutionCapable</key><true/>
+	<key>NSSupportsAutomaticTermination</key><false/>
+	<key>NSSupportsSuddenTermination</key><false/>
+	<key>NSHumanReadableCopyright</key><string>MIT License · The Headstart contributors</string>
+	<key>NSLocalNetworkUsageDescription</key><string>Headstart uses your local network only when you turn on Phone access, so your phone can open its dashboard over your Wi-Fi.</string>
+	<key>HSRepository</key><string>@REPO@</string>
+	<key>HSCommit</key><string>@COMMIT@</string>
+</dict>
+</plist>

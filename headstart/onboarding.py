@@ -174,10 +174,12 @@ def _lock_down(path: Path) -> None:
 def save_settings(cfg: Config, changes: dict) -> None:
     """Merge `changes` into config/config.yaml and into the running settings. Lists and scalars are
     replaced, dicts are merged; a value of None removes nothing (use "" or [] to blank a setting)."""
-    from .secretbox import seal, unseal
+    from .secretbox import keep_unreadable, seal, unseal
     path = cfg.config_file
-    current = unseal(load_yaml(path, {}) or {})
+    stored = load_yaml(path, {}) or {}
+    current = unseal(stored)
     merged = _merge(current, changes)
+    to_write = keep_unreadable(seal(merged, previous=stored), stored, changes)
     head = CONFIG_HEADER
     if path.exists():
         lines = path.read_text(encoding="utf-8").splitlines()
@@ -187,7 +189,7 @@ def save_settings(cfg: Config, changes: dict) -> None:
                 break
             top.append(line)
         head = "\n".join(top) or CONFIG_HEADER
-    save_yaml(path, seal(merged), header=head)       # secrets encrypted on Windows (secretbox.py)
+    save_yaml(path, to_write, header=head)           # secrets encrypted (secretbox.py)
     _lock_down(path)
     live = _merge(dict(cfg), changes)
     for k, v in live.items():

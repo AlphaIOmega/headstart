@@ -1,4 +1,9 @@
-"""Entry point of Headstart.exe.
+"""Entry point of Headstart.exe (Windows) and of headstart-engine inside Headstart.app (Mac).
+
+Mac: the Swift app runs `headstart-engine --engine --control`; any other arguments run the command-line
+tool against the app's data folder, for support:  headstart-engine doctor
+
+Windows:
 
   Headstart.exe                 open Headstart (or bring the running copy's window forward)
   Headstart.exe --background    start in the tray without opening the window (used at sign-in)
@@ -33,7 +38,11 @@ def main(argv: list[str] | None = None) -> int:
     if "--engine" in args:
         from .engine import run
         parent = _arg(args, "--parent")
-        return run(parent_pid=int(parent) if parent and parent.isdigit() else None, smoke="--smoke" in args)
+        return run(parent_pid=int(parent) if parent and parent.isdigit() else None, smoke="--smoke" in args,
+                   control="--control" in args)
+    if sys.platform == "darwin" and getattr(sys, "frozen", False):
+        from .cli_entry import main as cli_main
+        return cli_main(args)
     if sys.platform != "win32":
         print("The Headstart app runs on Windows. On this system use:  headstart run", file=sys.stderr)
         return 2

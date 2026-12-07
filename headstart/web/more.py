@@ -843,7 +843,8 @@ def register(app: FastAPI, h) -> None:
              "private" if not ops.loose_permissions(cfg) else "readable by other users: " + ", ".join(ops.loose_permissions(cfg))),
         ]
         hb = ops.heartbeat_age_minutes(cfg)
-        return page(request, "system.html", nav="more", checks=checks, backups=ops.list_backups(cfg)[:10],
+        from .. import browser
+        return page(request, "system.html", nav="more", checks=checks, browser=browser.status(cfg), backups=ops.list_backups(cfg)[:10],
                     last_backup=db.kv_get("last_backup"), heartbeat=hb, msg=msg, backup_dir=str(ops.backup_dir(cfg)),
                     variant_problems=variants.problems(cfg), variants=load_variants(cfg),
                     tier_log=list(reversed(db.kv_get("tier_log") or []))[:20], tier_held=db.kv_get("tier_held"), ops_cfg=cfg["ops"],
@@ -869,6 +870,19 @@ def register(app: FastAPI, h) -> None:
         except Exception as e:
             return _back("/system", f"Backup failed: {e}")
         return _back("/system", f"Backed up to {Path(path).name}.")
+
+    @app.post("/system/browser")
+    def system_browser():
+        from .. import browser
+        if browser.start_install():
+            return _back("/system", "Downloading Chromium. This takes a few minutes; this page updates when it is done.")
+        return _back("/system", "A download is already running, or this copy of Headstart does not download browsers.")
+
+    @app.get("/system/browser/state")
+    def system_browser_state():
+        from .. import browser
+        st = browser.status(cfg)
+        return {"running": st["job"]["state"] == "running", "state": st["job"]["state"]}
 
     @app.post("/system/fix-permissions")
     def system_fix():

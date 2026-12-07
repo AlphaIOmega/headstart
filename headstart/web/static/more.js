@@ -188,3 +188,14 @@
     }).catch(function () {});
   }, 4000);
 })();
+
+// A status line marked data-poll-reload="<url>" reloads the page once <url> stops reporting running: true.
+(function () {
+  var el = document.querySelector("[data-poll-reload]");
+  if (!el) return;
+  var timer = setInterval(function () {
+    fetch(el.dataset.pollReload, { headers: { Accept: "application/json" } }).then(function (r) { return r.json(); }).then(function (d) {
+      if (!d.running) { clearInterval(timer); location.reload(); }
+    }).catch(function () {});
+  }, 5000);
+})();

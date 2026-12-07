@@ -1,9 +1,11 @@
-"""The tray app's own small settings (data\\desktop.json). Engine settings stay in config.yaml."""
+"""The desktop app's own small settings (data/desktop.json) and its first-run defaults. Engine settings stay
+in config.yaml. (The Mac app keeps its switches in its own preferences; it uses only first_run_done here.)"""
 from __future__ import annotations
 
 import json
 import logging
 import os
+import sys
 import threading
 from pathlib import Path
 
@@ -50,20 +52,42 @@ class Prefs:
             replace_file(tmp, self.path)
 
 
+MAC_BROWSERS = (("chrome", "Google Chrome", ("/Applications/Google Chrome.app", "~/Applications/Google Chrome.app")),
+                ("msedge", "Microsoft Edge", ("/Applications/Microsoft Edge.app", "~/Applications/Microsoft Edge.app")))
+CHANNEL_NAMES = {"msedge": "Microsoft Edge", "chrome": "Google Chrome", "": "Headstart's own Chromium"}
+
+
+def default_browser_channel(platform: str | None = None, exists=os.path.exists) -> str:
+    """The browser PDFs, careers pages and prefill drive. Windows: Edge, which every Windows 10/11 PC has.
+    Mac: Google Chrome if installed, else Edge, else "" (Playwright's own Chromium, which the person
+    downloads from Setup with one click; Safari cannot be driven)."""
+    platform = platform or sys.platform
+    if platform == "darwin":
+        for channel, _name, places in MAC_BROWSERS:
+            if any(exists(os.path.expanduser(p)) for p in places):
+                return channel
+        return ""
+    return "msedge"
+
+
 def apply_first_run_defaults(cfg, prefs: Prefs) -> list[str]:
-    """Once per install: the settings that differ on the Windows app (design section 5). Returns what was
-    set. Later runs leave config.yaml as the person (or the tray's switches) left it."""
+    """Once per install: the settings that differ in the desktop apps (design section 5). Returns what was
+    set. Later runs leave config.yaml as the person (or the app's switches) left it."""
     if prefs["first_run_done"]:
         return []
     from .. import onboarding
     made = onboarding.ensure_basics(cfg)              # random dashboard password and push topic
     d = cfg["dashboard"]
     changes = {"dashboard": {"host": "127.0.0.1", "public_url": f"http://127.0.0.1:{d.get('port', 8765)}"}}
+    made.append("local-only dashboard")
     if not (cfg.get("apply") or {}).get("browser_channel"):
-        changes["apply"] = {"browser_channel": "msedge"}
+        channel = default_browser_channel()
+        if channel:
+            changes["apply"] = {"browser_channel": channel}
+        made.append(f"{CHANNEL_NAMES[channel]} for PDFs and forms")
     onboarding.save_settings(cfg, changes)
     prefs.set(first_run_done=True)
-    return made + ["local-only dashboard", "Edge for PDFs and forms"]
+    return made
 
 
 def phone_access_on(cfg) -> bool:
