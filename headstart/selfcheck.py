@@ -224,7 +224,7 @@ def engine_rows(cfg: Config, live: bool = True, home: Path | None = None, engine
     rows: list[Row] = []
     if not binary:
         return [(False, "AI engine", f"Claude Code CLI not found {where}"
-                 + (f"; this Terminal finds {terminal}, so add its folder to PATH in {path} (setup.sh does this)"
+                 + (f"; this Terminal finds {terminal}, so add its folder to PATH in {path} (`headstart service install` run from this Terminal does this)"
                     if terminal and plist else ". Install it: https://claude.com/claude-code"))]
     if "Application Support/Claude/claude-code" in binary:
         rows.append((False, "AI engine binary", f"{where}, only the desktop app's bundled CLI is found ({binary}); "

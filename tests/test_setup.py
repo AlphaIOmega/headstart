@@ -1,13 +1,12 @@
 """Setup: reading a person's documents, the draft career bank, the wizard pages, settings writing,
 the trial run; plus the pieces that make Headstart someone else's (neutral defaults, labels, the
-background service on three systems, and the share archive)."""
+background service on three systems)."""
 import csv
 import io
 import json
 import os
 import plistlib
 import re
-import stat
 import subprocess
 import time
 import xml.etree.ElementTree as ET
@@ -20,7 +19,7 @@ import yaml
 from fastapi.testclient import TestClient
 
 from conftest import private_file
-from headstart import bank, db, discovery, llm, persona, prompts, prompts_more, secretbox, service, share, truth
+from headstart import bank, db, discovery, llm, persona, prompts, prompts_more, secretbox, service, truth
 from headstart import config as config_mod
 from headstart import onboarding as ob
 from headstart.config import load_profile, make_config
@@ -103,7 +102,7 @@ def test_shipped_defaults_describe_no_particular_person(neutral):
 def test_package_code_names_no_person():
     """The program is shared; nothing about its first user may be written into it. The words to look for
     come from HEADSTART_PRIVATE_WORDS (comma-separated) so this public test file names no one; the
-    maintainer sets it, and tools/public_tree.py runs the full personal-data scan before a release."""
+    maintainer sets it, and the publishing script runs the full personal-data scan before a release."""
     import os
     words = ["Mac mini"] + [w.strip() for w in os.environ.get("HEADSTART_PRIVATE_WORDS", "").split(",") if w.strip()]
     root = Path(config_mod.__file__).parent
@@ -665,69 +664,6 @@ def test_install_refuses_to_take_over_another_copy(tmp_path, cfg, monkeypatch):
     assert plistlib.loads(service.agent_path(home=home).read_bytes())["EnvironmentVariables"]["HEADSTART_HOME"] != str(other)
     service.install(cfg, home=home, run=run, replace=True)
     assert plistlib.loads(service.agent_path(home=home).read_bytes())["EnvironmentVariables"]["HEADSTART_HOME"] == str(other)
-
-
-# ---- the share archive ---------------------------------------------------------------------------------
-
-@pytest.fixture()
-def project(tmp_path, cfg, monkeypatch):
-    """A small stand-in project folder with personal files next to the code."""
-    root = tmp_path / "proj"
-    (root / "headstart" / "web" / "templates").mkdir(parents=True)
-    (root / "headstart" / "__pycache__").mkdir()
-    (root / "headstart" / "app.py").write_text("print('hello')\n")
-    (root / "headstart" / "web" / "templates" / "page.html").write_text("<p>Hi Pat, thanks…</p>\n")
-    (root / "headstart" / "__pycache__" / "app.cpython.pyc").write_bytes(b"\x00")
-    for name in ("README.md", "setup.sh", "setup.ps1", "pyproject.toml"):
-        (root / name).write_text(f"{name}\n")
-    for folder, name, body in (("config", "profile.yaml", "identity: {name: Pat Example}"), ("config", "config.yaml", "dashboard: {password: hunter2hunter2}"),
-                               ("data", "headstart.db", "db"), ("tests", "test_x.py", "x"), ("docs", "notes.md", "private")):
-        (root / folder).mkdir(exist_ok=True)
-        (root / folder / name).write_text(body)
-    monkeypatch.setattr(config_mod.Config, "root", property(lambda self: root))
-    monkeypatch.setenv("HEADSTART_CONFIG", str(root / "config" / "config.yaml"))
-    return root
-
-
-def test_share_archive_holds_the_program_and_nothing_personal(project, cfg):
-    res = share.build(cfg)
-    names = zipfile.ZipFile(res["path"]).namelist()
-    assert "headstart/headstart/app.py" in names and "headstart/setup.sh" in names and "headstart/config/README.txt" in names
-    assert not [n for n in names if re.search(r"profile|config\.yaml|\.db|tests/|docs/|pycache", n)]
-    assert res["checked"] > 5
-    mode = zipfile.ZipFile(res["path"]).getinfo("headstart/setup.sh").external_attr >> 16
-    assert mode & 0o111, "the install script stays runnable"
-
-
-@pytest.mark.parametrize("planted,kind", [
-    ("# contact pat@example.com for help", "your email"),
-    ("NAME = 'Pat Example'", "your name"),
-    ("greeting = 'Dear Example,'", "part of your name"),
-    ("call (555) 010-0100", "your phone"),
-    ("site = 'linkedin.com/in/patexample'", "your linkedin"),
-    ("# worked at Regional Health Network on this", "an employer of yours"),
-    ("PASSWORD = 'hunter2hunter2'", "a secret from your settings (dashboard.password)"),
-    ("answer = 'Yes - authorized to work in the US for any employer'", "one of your form answers"),
-])
-def test_share_refuses_when_something_personal_is_in_the_code(project, cfg, planted, kind):
-    (project / "headstart" / "leaky.py").write_text("x = 1\n" + planted + "\n")
-    with pytest.raises(share.Leak) as info:
-        share.build(cfg)
-    assert ("headstart/headstart/leaky.py", 2, kind) in info.value.hits
-    assert not list((project / "dist").glob("*")), "a refused archive is not left behind"
-    assert "hunter2" not in str(info.value) and "pat@example.com" not in str(info.value), "the report never repeats the value"
-
-
-def test_share_scan_does_not_cry_wolf_on_ordinary_words(project, cfg):
-    (project / "headstart" / "fine.py").write_text("pattern = 'example'\n# for example, a patent\nnetwork = 'regional'\n")
-    assert share.build(cfg)["files"] >= 6
-
-
-def test_the_real_package_lists_only_program_files():
-    root = Path(config_mod.__file__).parent.parent
-    listed = [p.as_posix() for p in share.files(root)]
-    assert "headstart/onboarding.py" in listed and "headstart/packs/edtech-av-collaboration.yaml" in listed
-    assert not [p for p in listed if p.startswith(("config/", "data/", "tests/", "docs/", "dist/")) or "__pycache__" in p]
 
 
 # ---- a new person's dashboard --------------------------------------------------------------------------

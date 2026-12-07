@@ -733,26 +733,3 @@ def service_stop():
 def service_restart():
     """Restart the background service (after an update, or a change to config.yaml)."""
     _control("restart")
-
-
-# ---- sharing ---------------------------------------------------------------------------------
-
-@main.command()
-@click.option("--out", type=click.Path(dir_okay=False), default=None, help="Where to write the .zip (default: dist/)")
-@click.pass_context
-def share(ctx, out):
-    """Build a copy of Headstart to give to someone else: the program, and nothing of yours."""
-    from . import share as sh
-    cfg = ctx.obj["cfg"]
-    try:
-        res = sh.build(cfg, Path(out) if out else None)
-    except sh.Leak as e:
-        click.echo("Not built. Something personal was found in the files that would have been shared:")
-        for name, line, kind in e.hits[:40]:
-            click.echo(f"  {name}:{line}  {kind}")
-        raise click.ClickException("remove these from the code (they belong in config/), then run it again")
-    except FileNotFoundError as e:
-        raise click.ClickException(str(e))
-    click.echo(f"Wrote {res['path']} ({res['files']} files, {res['bytes'] / 1e6:.1f} MB).")
-    click.echo(f"Checked for {res['checked']} personal values (your name, contact details, employers, secrets): none found.")
-    click.echo("Left out on purpose: config/, data/, tests/, docs/. The person you send it to starts from a blank setup.")

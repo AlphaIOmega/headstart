@@ -1,2 +1,0 @@
-# Windows batch files keep their CRLF line endings exactly as committed.
-*.cmd -text

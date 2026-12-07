@@ -23,11 +23,9 @@ while the posting is still new.
 
 ## What you need
 
-- A Windows 10 or 11, Mac or Linux computer that stays on (a laptop that sleeps will miss postings
-  while it sleeps). The Windows and Mac apps need nothing else installed; each is built and checked
-  automatically on clean machines for every release. On Linux you need Python 3.11 or newer, from
-  <https://www.python.org/downloads/>; the Linux script has not been run yet, so expect to nudge
-  something there.
+- A Windows 10 or 11 PC, or a Mac with macOS 13.5 or newer, that stays on (a laptop that sleeps
+  will miss postings while it sleeps). The apps need nothing else installed; each is built and checked
+  automatically on clean machines for every release.
 - One AI to do the reading and writing. Any of these works; setup walks you through each:
   - a **Claude subscription** (through the Claude Code app), tested;
   - a **Claude, OpenAI or Gemini API key** (pay per use, usually cents per role);
@@ -45,7 +43,7 @@ while the posting is still new.
 
 1. From the project's **Releases** page on GitHub (on the right of the project's front page), download
    `Headstart-Setup-<version>.exe`. Not the green **Code → Download ZIP** button: that is the source
-   code, which installs with scripts and opens Headstart in your web browser instead of its own window.
+   code, not the app.
 2. Optional, but it proves the file is the real one: open PowerShell and run
    `Get-FileHash $HOME\Downloads\Headstart-Setup-<version>.exe`. The long number it prints must
    match the one on the release page.
@@ -120,25 +118,6 @@ in it are locked with a key kept in your login Keychain, so a copy of the folder
 none of them. **Uninstall Headstart…** in the menu moves the app to the Trash and asks whether to
 remove your data too; that box starts unticked.
 
-## Install on Linux (or Mac or Windows from source)
-
-Unzip the folder somewhere it can stay (not Downloads), open a terminal in it, and paste one line.
-
-**Linux or Mac from source** (most Mac users want the app above instead)
-
-```bash
-./setup.sh
-```
-
-**Windows from source** (most people want the app above instead): double-click `setup.cmd` in the
-folder. It needs no change to PowerShell's settings and no administrator rights. Headstart then runs
-in the background and you use it in your web browser; there is no tray icon or window of its own.
-
-The script makes a private Python environment in the folder, downloads Chromium (used to build
-PDFs and fill in forms), sets Headstart up to start when you log in, and opens the setup page in
-your browser. It prints a dashboard password; keep it, you need it to open Headstart from your
-phone.
-
 ## Setup takes about fifteen minutes
 
 1. **You.** Name, contact details, your LinkedIn address, and a sentence on what you want.
@@ -178,33 +157,27 @@ You can reopen any step later from **More → Setup**.
 
 ## Everyday commands
 
-Run these in the Headstart folder (`.venv\Scripts\python -m headstart …` on Windows from source).
-With the Windows app, the same tool is `headstart-cli.exe` in
-`%LOCALAPPDATA%\Programs\Headstart`; `headstart-cli doctor` is the one you will want if something
-seems wrong. With the Mac app, it is
-`/Applications/Headstart.app/Contents/Resources/engine/headstart-engine` (the first time, macOS asks
-whether it may use the Headstart key in your Keychain: **Always Allow** is fine). With either app,
-start, stop and restart from the tray or menu-bar menu instead of `service`.
+Start, stop and restart Headstart from its tray or menu-bar menu. Each app also carries Headstart's
+command-line tool, for support:
+
+- **Windows:** `%LOCALAPPDATA%\Programs\Headstart\headstart-cli.exe`
+- **Mac:** `/Applications/Headstart.app/Contents/Resources/engine/headstart-engine` (the first time,
+  macOS asks whether it may use the Headstart key in your Keychain: **Always Allow** is fine)
 
 ```
-.venv/bin/headstart doctor            check that everything is working
-.venv/bin/headstart setup             open the browser setup again
-.venv/bin/headstart service status    is it running in the background?
-.venv/bin/headstart service restart   restart it
-.venv/bin/headstart backup            save your data to one file
-.venv/bin/headstart share             make a clean copy to give to someone else
+headstart-cli doctor    check that everything is working (headstart-engine doctor on a Mac)
+headstart-cli backup    save your data to one file
 ```
 
-Your data lives in two folders: `config/` (settings, career bank, answers) and `data/`
-(database, drafted documents, logs), inside the Headstart folder, or inside
-`%LOCALAPPDATA%\Headstart` with the Windows app and `~/Library/Application Support/Headstart` with the
-Mac app. Back those up; delete them to start over.
+Your data lives in `%LOCALAPPDATA%\Headstart` with the Windows app and
+`~/Library/Application Support/Headstart` with the Mac app, in two folders: `config` (settings,
+career bank, answers) and `data` (database, drafted documents, logs). Back that up; delete it to
+start over.
 
 ## Passing it on
 
-`headstart share` builds a zip of the program with none of your settings, documents or data, then
-checks the zip for your name, contact details, employers and every secret in your settings, and
-refuses to finish if it finds any.
+Send a friend the link to the project's **Releases** page. Each person installs their own copy and
+sets it up with their own details and their own AI; nothing of yours is in the app.
 
 ## License
 

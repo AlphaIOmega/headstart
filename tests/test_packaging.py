@@ -56,7 +56,7 @@ def test_requirements_in_matches_pyproject(pyproject):
     assert sorted(blocks[1]) == sorted(pyproject["project"]["optional-dependencies"]["windows"])
 
 
-@pytest.mark.parametrize("lock", ["requirements.lock", "requirements-linux-ci.lock", "build-tools.lock"])
+@pytest.mark.parametrize("lock", ["requirements.lock", "build-tools.lock"])
 def test_every_locked_package_is_pinned_with_hashes(lock):
     locked = _locked(WIN / lock)
     assert locked
@@ -66,9 +66,8 @@ def test_every_locked_package_is_pinned_with_hashes(lock):
 
 def test_locks_cover_every_requirement():
     wanted = {_name(r) for block in _in_blocks() for r in block}
-    for lock in ("requirements.lock", "requirements-linux-ci.lock"):
-        missing = wanted - set(_locked(WIN / lock))
-        assert not missing, f"{lock} is missing {missing}: run the uv pip compile line in requirements.in"
+    missing = wanted - set(_locked(WIN / "requirements.lock"))
+    assert not missing, f"requirements.lock is missing {missing}: run the uv pip compile line in requirements.in"
     assert "setuptools" in _locked(WIN / "build-tools.lock")
 
 

@@ -1,67 +1,16 @@
-"""Build a copy of Headstart to give to someone else: the program, and nothing of yours.
+"""What of yours must never be published: the values to look for, and a scan for them.
 
-`headstart share` writes dist/headstart-share-<date>.zip from an allow-list (the package, the
-install scripts, the guide). Your settings, career bank, answers, database, packets, logs and
-backups are never candidates: they are not on the list. The archive is then scanned for your name,
-contact details, employers and every secret in your settings; if anything is found the archive is
-deleted and the command fails, naming the file and line but never printing the value.
-
-The tests are left out: they are written around one example search and are for whoever maintains
-the code, not for the person receiving it.
+needles() reads the live install for your name and its parts, contact details, city, employers,
+schools, long form answers, every secret in your settings and your home-folder path. scan_text()
+finds them in a file's text and reports the line and kind, never the value itself.
+The publishing script uses both before anything is copied to the public repository.
 """
 from __future__ import annotations
 
 import re
-import zipfile
-from datetime import datetime
 from pathlib import Path
 
 from .config import Config, load_answers, load_profile, load_yaml
-
-TOP = "headstart"                      # the folder the archive unpacks to
-INCLUDE_FILES = ("pyproject.toml", "setup.sh", "setup.ps1", "README.md", ".gitignore")
-PACKAGE_SUFFIXES = (".py", ".html", ".css", ".js", ".yaml", ".md", ".txt", ".svg", ".png", ".ico", ".json")
-SKIP_DIRS = {"__pycache__", ".pytest_cache", ".venv", "data", "config", "dist", "tests", "docs", "launchd"}
-PLACEHOLDER = """This folder holds your settings once you have run setup:
-
-  config.yaml     settings and secrets (your AI key, dashboard password, push topic)
-  profile.yaml    your career bank: the only facts drafts are written from
-  answers.yaml    your standard answers for application forms
-  companies.yaml  the companies whose job boards are watched
-  guidance.md     standing notes for scoring and drafting
-
-They are written by the browser setup and stay on this computer.
-"""
-
-
-class Leak(Exception):
-    """The archive held something personal. `hits` is [(file, line number, what kind)]."""
-
-    def __init__(self, hits: list[tuple[str, int, str]]):
-        self.hits = hits
-        super().__init__(f"{len(hits)} personal value(s) found")
-
-
-def files(root: Path) -> list[Path]:
-    """Every file that goes into the archive, relative to the project folder."""
-    out = [Path(f) for f in INCLUDE_FILES if (root / f).is_file()]
-    pkg = root / "headstart"
-    for p in sorted(pkg.rglob("*")):
-        rel = p.relative_to(root)
-        if p.is_file() and p.suffix.lower() in PACKAGE_SUFFIXES and not (set(rel.parts) & SKIP_DIRS):
-            out.append(rel)
-    return out
-
-
-def _walk(value, out: list[str]) -> None:
-    if isinstance(value, dict):
-        for v in value.values():
-            _walk(v, out)
-    elif isinstance(value, (list, tuple)):
-        for v in value:
-            _walk(v, out)
-    elif isinstance(value, str) and value.strip():
-        out.append(value.strip())
 
 
 SECRET_KEYS = ("password", "token", "topic", "api_key", "secret", "totp", "key", "user", "sec_contact", "healthcheck_url")
@@ -151,44 +100,3 @@ def scan_text(name: str, text: str, look_for: list[tuple[str, str, bool]]) -> li
             i = next((n for n, line in enumerate(low_lines, 1) if needle.lower() in line), 1)
             hits.append((name, i, kind))
     return hits
-
-
-def scan(archive: Path, look_for: list[tuple[str, str, bool]]) -> list[tuple[str, int, str]]:
-    hits: list[tuple[str, int, str]] = []
-    with zipfile.ZipFile(archive) as z:
-        for info in z.infolist():
-            if info.is_dir():
-                continue
-            if Path(info.filename).suffix.lower() in (".png", ".ico"):
-                continue
-            text = z.read(info).decode("utf-8", errors="replace")
-            hits += scan_text(info.filename, text, look_for)
-    return hits
-
-
-def build(cfg: Config, out: Path | None = None, check: bool = True) -> dict:
-    """Write the archive and scan it. → {"path", "files", "bytes", "checked"}.
-    Raises Leak (after deleting the archive) if anything personal is inside."""
-    root = cfg.root
-    dest = out or (root / "dist" / f"headstart-share-{datetime.now():%Y%m%d}.zip")
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    listing = files(root)
-    missing = [f for f in ("README.md", "setup.sh", "setup.ps1", "pyproject.toml") if not (root / f).is_file()]
-    if missing:
-        raise FileNotFoundError("cannot build the share archive: missing " + ", ".join(missing))
-    tmp = dest.with_suffix(".zip.tmp")
-    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
-        for rel in listing:
-            info = zipfile.ZipInfo.from_file(root / rel, f"{TOP}/{rel.as_posix()}")
-            info.compress_type = zipfile.ZIP_DEFLATED
-            if rel.name == "setup.sh":
-                info.external_attr = (0o755 & 0xFFFF) << 16          # keep it runnable after unzip
-            z.writestr(info, (root / rel).read_bytes())
-        z.writestr(f"{TOP}/config/README.txt", PLACEHOLDER)
-    look_for = needles(cfg) if check else []
-    hits = scan(tmp, look_for) if check else []
-    if hits:
-        tmp.unlink(missing_ok=True)
-        raise Leak(hits)
-    tmp.replace(dest)
-    return {"path": dest, "files": len(listing) + 1, "bytes": dest.stat().st_size, "checked": len(look_for)}
