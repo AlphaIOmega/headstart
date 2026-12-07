@@ -27,7 +27,8 @@ HERE = Path(__file__).parent
 COOKIE = "hs_session"
 OPEN_PATHS = ("/login", "/static/", "/health", "/cal/", "/setup/enter")
 # Pages that stay reachable while Setup is unfinished; every other page sends the person to the wizard.
-SETUP_FREE = ("/setup", "/login", "/logout", "/static/", "/health", "/cal/", "/settings", "/system", "/log")
+# /job/ is here so the sample packet from Setup's trial run can be opened before Setup is finished.
+SETUP_FREE = ("/setup", "/login", "/logout", "/static/", "/health", "/cal/", "/settings", "/system", "/log", "/job/")
 
 STAGE_TEXT = {
     "triage": "reading the posting", "scoring": "scoring fit", "drafting": "drafting packet",

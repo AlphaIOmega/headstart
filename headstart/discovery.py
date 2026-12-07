@@ -91,14 +91,49 @@ def from_history(cfg: Config) -> int:
     return n
 
 
-def from_ai(cfg: Config, engine) -> int:
+def industries(cfg: Config, engine) -> list[dict]:
+    """Industries that employ people in the person's target roles, their own first-hand ones marked.
+    Saved for the companies page. → [{name, why, from_background}]"""
+    from . import persona
+    from .config import load_profile
+    from .prompts_more import INDUSTRY_SCHEMA, industries_prompt
+    out = engine.call("discover", industries_prompt(cfg, load_profile(cfg)), INDUSTRY_SCHEMA,
+                      model=cfg["ai"]["models"].get("discover", "sonnet"))
+    seen, items = set(), []
+    for i in out.get("industries") or []:
+        name = " ".join(str(i.get("name") or "").split())[:40]
+        if name and name.lower() not in seen:
+            seen.add(name.lower())
+            items.append({"name": name, "why": " ".join(str(i.get("why") or "").split())[:140],
+                          "from_background": bool(i.get("from_background"))})
+    for s in persona.sectors(cfg):          # what Setup already proposed counts as their background
+        if s.lower() not in seen:
+            seen.add(s.lower())
+            items.insert(0, {"name": s, "why": "", "from_background": True})
+    db.kv_set("discover:industries", items[:30])
+    return items[:30]
+
+
+def prefs() -> dict:
+    """What the person last asked for on the companies page: {industries, kinds, local}."""
+    return db.kv_get("discover:prefs") or {}
+
+
+def from_ai(cfg: Config, engine, choice: dict | None = None, count: int = 15) -> int:
+    """Ask the AI for companies. `choice` narrows it: {industries: [...], kinds: [...], local: bool}.
+    Companies already watched or suggested before (open, added or dismissed) are not asked for again,
+    so asking twice brings new names."""
     from .prompts_more import DISCOVER_SCHEMA, discover_prompt
     liked = [r["company"] for r in db.q("SELECT company, MAX(fit_score) s FROM jobs WHERE fit_score>=60 "
                                         "GROUP BY company ORDER BY s DESC LIMIT 15")]
     names = [c["name"] for c in load_companies(cfg)]
+    before = [r["company"] for r in db.q("SELECT company FROM suggestions WHERE kind='company' ORDER BY id DESC LIMIT 300")]
+    choice = choice if choice is not None else prefs()
     from . import persona
     from .config import load_profile
-    out = engine.call("discover", discover_prompt(liked, names, persona.sectors(cfg), cfg, load_profile(cfg)),
+    out = engine.call("discover", discover_prompt(liked, names, persona.sectors(cfg), cfg, load_profile(cfg), count=count,
+                                                  industries=choice.get("industries") or None, kinds=choice.get("kinds") or None,
+                                                  local=bool(choice.get("local")), avoid=before),
                       DISCOVER_SCHEMA, model=cfg["ai"]["models"].get("discover", "sonnet"))
     n = 0
     for c in out.get("companies") or []:

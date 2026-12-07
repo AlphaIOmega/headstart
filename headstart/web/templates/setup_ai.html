@@ -1,22 +1,35 @@
 {% extends "setup_base.html" %}
 {% block step %}
 <h1>Connect an AI</h1>
-<p class="sub">{{ app_name() }} does the watching and checking itself, and uses an AI model for the reading and writing: scoring a posting against your history, drafting, and fact-checking the draft. Pick whichever you already have. You can change it later from Settings.</p>
+<p class="sub">{{ app_name() }} does the watching and checking itself, and uses an AI model for the reading and writing: scoring a posting against your history, drafting, and fact-checking the draft. You can change it later from Settings.</p>
+<div class="alert good wiz-free"><b>{{ app_name() }} is meant to cost you nothing extra.</b> If you already pay for Claude, ChatGPT or Google's Gemini, connect that subscription below; there is no extra bill. No subscription? A model on this computer is free, and so is a Gemini API key while billing is off on its Google project.</div>
 {% if current != "none" %}<div class="alert good" role="status">Connected: <b>{{ providers[current].name }}</b>. The Ask page is called "Ask {{ label }}".</div>{% endif %}
 
 <div id="ai" data-current="{{ current }}">
-  {% for kind, heading, blurb in [("plan", "A subscription you already pay for", "No extra bill. Uses that company's own command-line tool, signed in as you."), ("api", "An API key", "Pay for what you use. Usually cents per role; set a daily cap below."), ("local", "A model on this computer", "Free and private. Needs a recent computer, and weaker models write weaker drafts.")] %}
-  <h2>{{ heading }}</h2>
-  <p class="sub small" style="margin:-.4rem 0 .6rem">{{ blurb }}</p>
-  <div class="wiz-choices">
-    {% for key, p in providers.items() if p.kind == kind %}
+  {% macro choice(key, p) %}
     <label class="wiz-choice"><input type="radio" name="engine" value="{{ key }}" {{ "checked" if key == current }}>
-      <span class="wiz-choice-t">{{ p.name }}{% if p.experimental %} <span class="chip">not tested</span>{% endif %}</span>
+      <span class="wiz-choice-t">{{ p.name }}{% if p.experimental %} <span class="chip">not tested</span>{% endif %}{% if p.kind in ("plan", "local") or p.free_tier %} <span class="chip have">{{ "free allowance" if p.free_tier else "no extra cost" }}</span>{% endif %}</span>
       <span class="wiz-choice-s">{{ p.blurb }}</span>
       <span class="wiz-choice-l">Shows as "Ask {{ p.label }}"</span></label>
-    {% endfor %}
-  </div>
-  {% endfor %}
+  {% endmacro %}
+  <h2>Recommended: a subscription you already pay for</h2>
+  <p class="sub small" style="margin:-.4rem 0 .6rem">No extra bill. {{ app_name() }} uses that company's own command-line tool, signed in as you, so it counts against your plan's normal usage.</p>
+  <div class="wiz-choices">{% for key, p in providers.items() if p.kind == "plan" %}{{ choice(key, p) }}{% endfor %}</div>
+
+  <h2>Free: a model on this computer</h2>
+  <p class="sub small" style="margin:-.4rem 0 .6rem">Free and private. Needs a recent computer, and smaller models write weaker drafts.</p>
+  <div class="wiz-choices">{% for key, p in providers.items() if p.kind == "local" %}{{ choice(key, p) }}{% endfor %}</div>
+
+  {% set on_key = providers[current].kind == "api" if current in providers else false %}
+  <h2>Free allowance: a Gemini API key</h2>
+  <p class="sub small" style="margin:-.4rem 0 .6rem">No subscription and no strong computer? A key from Google AI Studio is free while billing is off on its Google project. Google limits how much free use you get, so on a busy day {{ app_name() }} pauses and tries again later instead of charging you.</p>
+  <div class="wiz-choices">{% for key, p in providers.items() if p.kind == "api" and p.free_tier %}{{ choice(key, p) }}{% endfor %}</div>
+
+  <details class="card wiz-paid" {{ "open" if on_key and not providers[current].free_tier }}>
+    <summary><b>Pay-per-use API keys</b> <span class="chip warn">costs extra money</span></summary>
+    <p class="sub small">These bill you for every request, <b>on top of</b> any Claude or ChatGPT subscription you have: a subscription does not cover an API key. Only choose one if you mean to pay for it. {{ app_name() }} stops for the day at a spending limit you pick.</p>
+    <div class="wiz-choices">{% for key, p in providers.items() if p.kind == "api" and not p.free_tier %}{{ choice(key, p) }}{% endfor %}</div>
+  </details>
 
   <div class="card" id="ai-panel" hidden>
     <div data-for="claude_code" hidden>
@@ -42,7 +55,7 @@
     {% for key, p in providers.items() if p.kind == "api" %}
     <div data-for="{{ key }}" hidden>
       <h3>{{ p.name }}</h3>
-      <ol class="wiz-list"><li>Create a key at <a href="{{ p.key_url }}" target="_blank" rel="noopener">{{ p.key_url.split("//")[1] }}</a>. You will need a payment method on that account.</li>
+      <ol class="wiz-list"><li>Create a key at <a href="{{ p.key_url }}" target="_blank" rel="noopener">{{ p.key_url.split("//")[1] }}</a>.{% if p.free_tier %} To keep it free, do not turn on billing for that Google project.{% else %} You will need a payment method on that account, and every request is charged to it.{% endif %}</li>
       <li>Paste it here. It is saved in a private settings file on this computer and sent only to {{ p.name.split(" ")[0] }}.</li></ol>
     </div>
     {% endfor %}
@@ -73,20 +86,37 @@
     <div id="ai-models" hidden>
       <h3>Which model does what</h3>
       <p class="sub small">{{ app_name() }} uses three strengths. A quick, cheap model scores every new posting; the strongest writes your resume and letter. If you only have one model, pick it for all three.</p>
+      <div id="ai-rec" class="wiz-rec" hidden>
+        <h4>Recommended for <span id="ai-rec-name"></span></h4>
+        <dl id="ai-rec-rows"></dl>
+        <div class="actions"><button class="btn small" type="button" id="ai-rec-use">Use these</button><small id="ai-rec-status" role="status"></small></div>
+        <details id="ai-dropped" hidden><summary class="sub small"></summary><ul class="sub small"></ul></details>
+      </div>
       <div class="inline">
         {% for t, text in [("fast", "Quick: scoring new roles"), ("balanced", "Middle: fact-checks, answers"), ("strong", "Strongest: resumes, letters")] %}
         <div style="flex:1;min-width:11rem"><label for="tier-{{ t }}">{{ text }}</label><select id="tier-{{ t }}" data-tier="{{ t }}"></select></div>
         {% endfor %}
       </div>
-      <div id="ai-cost" hidden>
-        <h3>Cost</h3>
-        <p class="sub small">Prices are US dollars per million tokens, from the provider's price page. With them filled in, {{ app_name() }} shows what each call cost and can stop for the day at a cap. Leave them blank and it shows token counts only.</p>
-        <div id="ai-prices"></div>
-        <div class="inline">
-          <div style="flex:1;min-width:11rem"><label for="spend_cap">Stop AI work for the day after spending ($)</label><input id="spend_cap" type="number" min="0" step="0.5" value="{{ spend_cap or '' }}" placeholder="no cap"></div>
-          <div style="flex:1;min-width:11rem"><label for="call_cap">…or after this many AI calls</label><input id="call_cap" type="number" min="10" max="5000" value="{{ call_cap }}"></div>
+      <fieldset id="ai-cost" class="wiz-set" hidden>
+        <legend>Daily spending limit</legend>
+        <p class="sub small" style="margin:.2rem 0 .4rem">{{ app_name() }} stops AI work for the day once it has spent this much, and starts again tomorrow. Scoring new postings with a quick model usually costs cents; each drafted application costs more, depending on the model.</p>
+        {% set cap_now = spend_cap if spend_cap in (1, 3, 10) else (3 if not spend_cap and not wiz_done else spend_cap) %}
+        <div class="seg-radios">
+          {% for v, t in [(1, "$1 a day"), (3, "$3 a day"), (10, "$10 a day"), (0, "No limit")] %}
+          <label class="check"><input type="radio" name="spend_cap" value="{{ v }}" {{ "checked" if cap_now == v }}><span>{{ t }}</span></label>
+          {% endfor %}
+          {% if cap_now not in (0, 1, 3, 10) %}<label class="check"><input type="radio" name="spend_cap" value="{{ cap_now }}" checked><span>${{ cap_now }} a day (your own)</span></label>{% endif %}
         </div>
-      </div>
+        {% if wiz_done %}
+        <details style="margin-top:.6rem"><summary class="sub small">Advanced: the prices used for estimates</summary>
+          <p class="sub small">US dollars per million tokens. {{ app_name() }} fills these in from a public price list; change one only if your provider charges you differently.</p>
+          <div id="ai-prices"></div>
+        </details>
+        {% endif %}
+      </fieldset>
+      <details class="wiz-adv"><summary class="sub small">Advanced: limit the number of AI calls per day</summary>
+        <label for="call_cap">Stop AI work for the day after this many calls</label><input id="call_cap" type="number" min="10" max="5000" value="{{ call_cap }}">
+      </details>
       <label for="ai-label">What to call it on the Ask page (optional)</label>
       <input id="ai-label" type="text" maxlength="24" value="{{ custom_label }}" placeholder="leave blank for the usual name">
       <div class="actions"><button class="btn" type="button" id="ai-save">Save this connection and continue</button><small id="ai-save-status" role="status"></small></div>
@@ -109,5 +139,5 @@
   <div class="actions"><a class="btn ghost" href="/setup/history">Continue</a></div>
   {% endif %}
 </div>
-<script type="application/json" id="ai-data">{{ {"providers": providers, "current": current, "tiers": tiers, "prices": prices, "default_prices": default_prices}|tojson }}</script>
+<script type="application/json" id="ai-data">{{ {"providers": providers, "current": current, "tiers": tiers, "prices": prices, "default_prices": default_prices, "why": why}|tojson }}</script>
 {% endblock %}

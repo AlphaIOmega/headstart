@@ -11,6 +11,16 @@ from .config import load_profile
 
 def respond(purpose: str, prompt: str, cfg) -> dict:
     profile = load_profile(cfg) if cfg is not None else {}
+    if purpose == "import" and "<answers>" in prompt:          # Setup: applying answers to open questions
+        import json
+        import re
+        m = re.search(r"<career_bank>\n(.*)\n</career_bank>", prompt, re.S)
+        try:
+            bank = json.loads(m.group(1)) if m else {}
+        except ValueError:
+            bank = {}
+        bank["open_questions"] = []
+        return {"bank": bank, "changes": ["(demo) Your answers were noted; no line needed changing."]}
     if purpose == "health":
         return {"ok": True}
     if purpose == "score":

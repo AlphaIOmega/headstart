@@ -10,5 +10,5 @@
   <button class="btn" type="button" id="bank-save">Save my career bank and continue</button>
   <small id="bank-status" role="status"></small>
 </div>
-<script type="application/json" id="bank-data">{{ {"bank": bank, "categories": categories}|tojson }}</script>
+<script type="application/json" id="bank-data">{{ {"bank": bank, "categories": categories, "choices": choices, "connected": connected, "label": label}|tojson }}</script>
 {% endblock %}

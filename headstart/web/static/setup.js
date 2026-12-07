@@ -56,13 +56,47 @@
       engine: chosen, api_key: $("#api_key").value.trim(), base_url: $("#base_url").value.trim(), tiers: tiersNow(),
     });
 
+    const TIER_TEXT = { fast: "Quick", balanced: "Middle", strong: "Strongest" };
+    let rec = {};
+    function drawRec(recommended, why, failed) {
+      const box = $("#ai-rec");
+      rec = recommended || {};
+      const picks = Object.keys(TIER_TEXT).filter((t) => rec[t]);
+      box.hidden = !picks.length;
+      if (box.hidden) return;
+      $("#ai-rec-name").textContent = (data.providers[chosen] || {}).name || "this connection";
+      const nameOf = (id) => {
+        const m = listed.find((x) => x.id === id);
+        return m && m.name && m.name !== id ? m.name + " (" + id + ")" : id;
+      };
+      $("#ai-rec-rows").replaceChildren(...picks.flatMap((t) => [
+        el("dt", {}, [el("b", { text: TIER_TEXT[t] + ": " }), el("code", { text: nameOf(rec[t]) })]),
+        el("dd", { class: "sub small", text: (why || {})[t] || "" }),
+      ]));
+      say($("#ai-rec-status"), "");
+      const box2 = $("#ai-dropped");
+      const n = (failed || []).length;
+      box2.hidden = !n;
+      if (n) {
+        $("summary", box2).textContent = n + " other model" + (n === 1 ? "" : "s") + " on this account did not answer, so "
+          + (n === 1 ? "it is" : "they are") + " not offered. Why?";
+        $("ul", box2).replaceChildren(...failed.map((d) => el("li", {}, [el("code", { text: d.id }), document.createTextNode(": " + d.why)])));
+      }
+    }
+    $("#ai-rec-use").addEventListener("click", () => {
+      $$("[data-tier]").forEach((sel) => { if (rec[sel.dataset.tier]) sel.value = rec[sel.dataset.tier]; });
+      drawPrices();
+      say($("#ai-rec-status"), "Chosen below. Save to keep them.", "good");
+    });
+
     function fillTiers(list, picked) {
       listed = list || [];
       $$("[data-tier]").forEach((sel) => {
         const want = (picked || {})[sel.dataset.tier] || "";
         sel.replaceChildren();
         if (!listed.length) sel.append(el("option", { value: want, text: want || "the tool's own default" }));
-        listed.forEach((m) => sel.append(el("option", { value: m.id, text: m.name || m.id })));
+        listed.forEach((m) => sel.append(el("option", { value: m.id,
+          text: (m.name || m.id) + (m.name && m.name !== m.id ? " · " + m.id : "") + (m.busy ? " (busy when tested)" : "") })));
         if (want && !listed.some((m) => m.id === want)) sel.prepend(el("option", { value: want, text: want }));
         sel.value = want || (listed[0] ? listed[0].id : "");
       });
@@ -72,7 +106,7 @@
     function drawPrices() {
       const box = $("#ai-prices"), cost = $("#ai-cost");
       cost.hidden = kind() !== "api";
-      if (cost.hidden) return;
+      if (cost.hidden || !box) return;
       const keep = {};
       $$("[data-price]", box).forEach((i) => { keep[i.dataset.price + ":" + i.dataset.side] = i.value; });
       box.replaceChildren();
@@ -100,6 +134,7 @@
       models.hidden = chosen !== data.current;
       say(status, "");
       if (chosen === data.current) fillTiers([], data.tiers);
+      drawRec(chosen === data.current ? (data.providers[chosen] || {}).tiers : {}, data.why, []);
     }
     $$("input[name=engine]", ai).forEach((r) => r.addEventListener("change", () => {
       chosen = r.value; show(); panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -115,7 +150,9 @@
       $("#ai-test").disabled = false;
       if (out.ok) {
         say(status, "It works." + (out.where ? " Using " + out.where + "." : ""), "good");
+        Object.assign(data.default_prices, out.prices || {});
         fillTiers(out.models, Object.values(out.tiers || {}).some(Boolean) ? out.tiers : tiersNow());
+        drawRec(out.recommended, out.why, out.dropped);
         models.hidden = false;
       } else {
         say(status, out.detail || out.message || "That did not work.", "bad");
@@ -132,10 +169,10 @@
       });
       for (const m of Object.keys(prices)) if (prices[m][0] === "" || prices[m][1] === "") delete prices[m];
       say(st, "Saving…", "wait");
-      const { ok, data: out } = await postJSON("/setup/ai", {
-        ...settings(), label: $("#ai-label").value, prices,
-        spend_cap: $("#spend_cap").value || 0, call_cap: $("#call_cap").value,
-      });
+      const cap = $("input[name=spend_cap]:checked");
+      const body = { ...settings(), label: $("#ai-label").value, spend_cap: cap ? cap.value : 0, call_cap: $("#call_cap").value };
+      if ($("#ai-prices")) body.prices = prices;
+      const { ok, data: out } = await postJSON("/setup/ai", body);
       if (ok && out.ok) location.href = out.next;
       else say(st, out.message || "Could not save.", "bad");
     });
@@ -148,6 +185,17 @@
       say($("#ai-tasks-status"), ok ? "Saved." : "Could not save.", ok ? "good" : "bad");
     });
   }
+
+  // ---- uploads: send the file as soon as it is chosen ----
+  $$("form[data-auto]").forEach((f) => {
+    const pick = $("input[type=file]", f);
+    $$("[data-nojs]", f).forEach((b) => (b.hidden = true));
+    pick.addEventListener("change", () => {
+      if (!pick.files.length) return;
+      say($("[data-upload-status]", f), "Adding " + Array.from(pick.files).map((x) => x.name).join(", ") + "…", "wait");
+      f.submit();
+    });
+  });
 
   // ---- reading documents: wait, then move on ----
   const reading = $("#read-state");
@@ -179,6 +227,12 @@
   $$("[data-tick]").forEach((b) => b.addEventListener("click", () => {
     $$("#co-form input[name=sid]").forEach((c) => (c.checked = b.dataset.tick === "all"));
   }));
+  $$("[data-tick-group]").forEach((b) => b.addEventListener("click", () => {
+    const boxes = $$("input[name=sid]", b.closest("fieldset"));
+    const on = !boxes.every((c) => c.checked);
+    boxes.forEach((c) => (c.checked = on));
+    b.textContent = on ? "Untick these" : "Tick these";
+  }));
   const co = $("#co-state");
   if (co && !co.hidden) {
     const text = $("#co-state-text");
@@ -186,7 +240,7 @@
       const s = await getState().catch(() => null);
       if (!s) return setTimeout(tick, 3000);
       const adding = s.companies && s.companies.state === "running";
-      const asking = s.suggest && s.suggest.state === "running";
+      const asking = (s.suggest && s.suggest.state === "running") || (s.industries && s.industries.state === "running");
       if (adding && s.progress && s.progress.pages) text.textContent = "Looking for careers pages Headstart can read for " + s.progress.pages + " companies with no standard job board. About a minute…";
       else if (adding && s.progress && s.progress.total) text.textContent = "Finding each company's job board (" + (s.progress.done || 0) + " of " + s.progress.total + ")…";
       if (adding || asking) return setTimeout(tick, 2500);
@@ -226,6 +280,9 @@
     const src = JSON.parse($("#bank-data").textContent);
     const bank = src.bank || {};
     const cats = src.categories || [];
+    let choices = src.choices || {};
+    let changes = [];
+    const said = {};            // question → {picked, typed}, kept across redraws
     const status = $("#bank-status");
     let dirty = false;
     const touch = () => { dirty = true; };
@@ -264,19 +321,77 @@
       bank.identity = bank.identity || {};
       ["positioning", "experiences", "education", "skills", "extras", "open_questions"].forEach((k) => { bank[k] = bank[k] || []; });
 
+      if (changes.length) {
+        const c = section("What changed", "From your answers. Check these lines below before you save.");
+        c.classList.add("card", "wiz-changed");
+        c.append(el("ul", {}, changes.map((t) => el("li", { text: t }))));
+        editor.append(c);
+      }
+
       if (bank.open_questions.length) {
-        const q = section("Questions to settle", "Things your documents disagree on or leave out. Fix the line below that each one is about, then tick it off.");
+        const q = section("Questions to settle", src.connected
+          ? "Your documents disagree on these or leave them out. Answer what you can, then press Apply: " + (src.label || "the AI") + " updates the lines below and shows you what changed. You can also fix a line yourself and remove its question."
+          : "Your documents disagree on these or leave them out. Fix the line each one is about, then remove the question.");
         q.classList.add("card");
-        bank.open_questions.slice().forEach((text) => {
-          const box = el("input", { type: "checkbox" });
-          box.addEventListener("change", () => {
-            const i = bank.open_questions.indexOf(text);
-            if (box.checked && i >= 0) bank.open_questions.splice(i, 1);
-            if (!box.checked && i < 0) bank.open_questions.push(text);
-            touch();
-          });
-          q.append(el("label", { class: "check" }, [box, el("span", { text })]));
+        bank.open_questions.slice().forEach((text, n) => {
+          const opts = choices[text] || [];
+          const st = said[text] = said[text] || { picked: "", typed: "" };
+          const fs = el("fieldset", { class: "wiz-q" }, [el("legend", { text })]);
+          const typed = el("textarea", { rows: 2, "aria-label": "Your answer to: " + text,
+            placeholder: opts.length ? "Explain in your own words" : "Your answer, in your own words" });
+          typed.value = st.typed;
+          typed.addEventListener("input", () => { st.typed = typed.value; });
+          if (opts.length) {
+            const other = "Something else";
+            opts.concat([other]).forEach((o) => {
+              const r = el("input", { type: "radio", name: "q" + n, value: o });
+              r.checked = st.picked === o;
+              r.addEventListener("change", () => {
+                st.picked = o;
+                typed.hidden = o !== other;
+                if (!typed.hidden) typed.focus();
+              });
+              fs.append(el("label", { class: "check" }, [r, el("span", { text: o })]));
+            });
+            typed.hidden = st.picked !== other;
+          }
+          fs.append(typed);
+          fs.append(el("div", { class: "actions" }, el("button", {
+            class: "btn small ghost", type: "button", text: "Not an issue, remove it",
+            onclick: () => {
+              const i = bank.open_questions.indexOf(text);
+              if (i >= 0) bank.open_questions.splice(i, 1);
+              touch(); render();
+            },
+          })));
+          q.append(fs);
         });
+        if (src.connected) {
+          const st = el("small", { role: "status" });
+          const btn = el("button", { class: "btn small", type: "button", text: "Apply my answers" });
+          btn.addEventListener("click", async () => {
+            const answers = bank.open_questions.map((text) => {
+              const s = said[text] || {};
+              const answer = s.picked && s.picked !== "Something else" ? s.picked : (s.typed || "").trim();
+              return { question: text, answer };
+            }).filter((a) => a.answer);
+            if (!answers.length) return say(st, "Pick or type an answer first.", "bad");
+            btn.disabled = true;
+            say(st, "Applying " + answers.length + " answer" + (answers.length === 1 ? "" : "s") + ". This can take a minute…", "wait");
+            const { ok, data: out } = await postJSON("/setup/review/settle", { bank, answers })
+              .catch(() => ({ ok: false, data: { message: "Could not reach Headstart." } }));
+            btn.disabled = false;
+            if (!ok || !out.ok) return say(st, out.message || "That did not work.", "bad");
+            Object.keys(bank).forEach((k) => delete bank[k]);
+            Object.assign(bank, out.bank);
+            choices = out.choices || {};
+            changes = out.changes && out.changes.length ? out.changes : ["No lines needed changing."];
+            answers.forEach((a) => { if (!bank.open_questions.includes(a.question)) delete said[a.question]; });
+            touch(); render();
+            editor.scrollIntoView({ behavior: "smooth", block: "start" });
+          });
+          q.append(el("div", { class: "actions" }, [btn, st]));
+        }
         editor.append(q);
       }
 

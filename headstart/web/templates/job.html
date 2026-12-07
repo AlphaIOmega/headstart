@@ -6,6 +6,7 @@
 {% block title %}{{ job.title }} · {{ job.company }}{% endblock %}
 {% block main_class %}wide{% endblock %}
 {% block content %}
+{% if not setup_done() %}<div class="alert warn" role="status">This is the sample packet from Setup's trial run. Look around, then <a href="/setup/finish"><b>go back to setup</b></a> to finish.</div>{% endif %}
 {% set ts = job.fresh_at or job.posted_at or job.first_seen_at %}
 {% set editable = packet and is_latest and job.status in ("ready", "new", "low_fit", "approved", "filled") %}
 {% set tracking_on = job.status in ("applied", "approved", "filled") %}

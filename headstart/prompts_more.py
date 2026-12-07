@@ -469,8 +469,37 @@ DISCOVER_SCHEMA = {
 }
 
 
+INDUSTRY_SCHEMA = {
+    "type": "object", "required": ["industries"],
+    "properties": {"industries": {"type": "array", "items": {
+        "type": "object", "required": ["name", "why", "from_background"],
+        "properties": {"name": {"type": "string", "description": "A short industry name, like Fintech, Insurance or Automotive"},
+                       "why": {"type": "string", "description": "Under 15 words: what people in this role do there"},
+                       "from_background": {"type": "boolean", "description": "True when the person has worked in this industry"}}}}},
+}
+
+
+def industries_prompt(cfg=None, profile: dict | None = None) -> str:
+    titles = ", ".join(persona._titles(cfg)[:8])
+    who = f"\nTheir history:\n{_bank(profile)}\n" if profile else ""
+    return f"""A job seeker is looking for {titles or persona.summary(cfg) or "a new role"}. {persona.about(cfg, "They") or ""}
+{who}
+List 15 to 22 industries that employ people in roles like these. Most roles are needed far beyond the industry a person happens to work in now (a business analyst is needed in banking, insurance, healthcare, retail, manufacturing, government and more), so cover that whole spread, from big to small and from tech to non-tech. Include the industries from their own history, marked from_background. Use short, everyday names (Fintech, Healthcare, Insurance, Government, Higher education, Automotive, Retail, Energy). Most common for this role first."""
+
+
+EMPLOYER_KINDS = {
+    "bigtech": "big tech companies (FAANG and similar household names)",
+    "enterprise": "large established companies outside big tech (Fortune 500 and similar)",
+    "midsize": "mid-size companies (roughly 200 to 5,000 people)",
+    "startup": "startups and scale-ups",
+    "nonprofit": "nonprofits and foundations",
+    "public": "government agencies, public bodies and universities",
+}
+
+
 def discover_prompt(liked: list[str], watched: list[str], sectors: list[str], cfg=None, profile: dict | None = None,
-                    count: int = 15) -> str:
+                    count: int = 15, industries: list[str] | None = None, kinds: list[str] | None = None,
+                    local: bool = False, avoid: list[str] | None = None) -> str:
     titles = ", ".join(persona._titles(cfg)[:6])
     where = ""
     if cfg is not None:
@@ -479,11 +508,24 @@ def discover_prompt(liked: list[str], watched: list[str], sectors: list[str], cf
         where = ("Where they will work: " + ("remote in the US" if s.get("remote_us", True) else "")
                  + (" or " if s.get("remote_us", True) and names else "") + "; ".join(names) + ".\n") if (names or s.get("remote_us", True)) else ""
     who = f"\nWhat they have done, for a sense of which employers would value it:\n{_bank(profile)}\n" if profile else ""
+    areas = [a["name"] for a in ((cfg or {}).get("search") or {}).get("areas") or []] if cfg is not None else []
+    asks = []
+    if industries:
+        asks.append(f"Spread the companies across these industries, a few in each, and use the industry as the sector label: {', '.join(industries)}.")
+    if kinds:
+        asks.append("Kinds of employer to include: " + "; ".join(EMPLOYER_KINDS[k] for k in kinds if k in EMPLOYER_KINDS) + ".")
+    else:
+        asks.append("Mix big and small employers: well-known names and smaller companies people overlook.")
+    if local and areas:
+        asks.append(f"Include well-known employers headquartered in, or with a large office in, {'; '.join(areas)}, "
+                    "and say which area in the reason.")
+    extra = "\n".join(asks)
+    shown = ", ".join((avoid or [])[:300])
     return f"""Suggest companies a job seeker should watch for openings. {persona.about(cfg, "They") or "They want " + persona.summary(cfg) + "."}
 {who}
 {where}Companies whose roles scored well for them: {", ".join(liked) or "(none yet)"}
 Already watched (do not suggest these): {", ".join(watched) or "(none)"}
-Sectors to cover, most wanted first: {", ".join(sectors) or "(not stated: use their background)"}
+{"Already suggested before (do not repeat these): " + shown + chr(10) if shown else ""}{"" if industries else "Sectors to cover, most wanted first: " + (", ".join(sectors) or "(not stated: use their background)") + chr(10)}{extra}
 
 Suggest {count} real companies that hire for {titles or "these roles"} and would value this background. Prefer companies that post their own openings on a public careers page. Give the main web domain (for example "example.com"), a short sector label, and one sentence on why. Only companies you are confident exist and are still operating."""
 

@@ -556,6 +556,100 @@ def _same(a: str, b: str) -> bool:
     return a == b or SequenceMatcher(None, a, b).ratio() >= 0.9
 
 
+def split_questions(raw: dict) -> dict[str, list[str]]:
+    """The model gives open questions as {question, choices}; the bank keeps the plain question and the
+    choices are kept beside it for the review page. Changes raw in place. → {question: choices}."""
+    plain, choices = [], {}
+    for q in raw.get("open_questions") or []:
+        text = _text(q.get("question") if isinstance(q, dict) else q)
+        if not text:
+            continue
+        plain.append(text)
+        opts = [_text(c) for c in (q.get("choices") or [] if isinstance(q, dict) else []) if _text(c)]
+        if len(opts) >= 2:
+            choices[text] = list(dict.fromkeys(opts))[:5]
+    raw["open_questions"] = plain
+    return choices
+
+
+def question_choices() -> dict[str, list[str]]:
+    return db.kv_get("setup:question_choices") or {}
+
+
+def reattach_ids(old: dict, new: dict) -> dict:
+    """After a model has rewritten a bank, give back the ids of jobs and lines it left unchanged, so
+    packets that cite them keep working. Changed lines get new ids from tidy()."""
+    jobs = [e for e in old.get("experiences") or [] if isinstance(e, dict)]
+    taken: set[int] = set()
+    for e in new.get("experiences") or []:
+        for n, o in enumerate(jobs):
+            if n in taken or not (_same(_text(o.get("employer")), _text(e.get("employer")))
+                                  and (_same(_text(o.get("title")), _text(e.get("title"))) or o.get("start") == e.get("start"))):
+                continue
+            taken.add(n)
+            if o.get("id"):
+                e["id"] = o["id"]
+            by_text = {_text(b.get("text") if isinstance(b, dict) else b): b for b in o.get("bullets") or []}
+            e["bullets"] = [{"id": by_text[_text(b)]["id"], "text": _text(b)}
+                            if isinstance(by_text.get(_text(b)), dict) and by_text[_text(b)].get("id") else b
+                            for b in (e.get("bullets") or [])]
+            break
+    for kind, key in (("positioning", "text"), ("extras", "text"), ("education", "institution"), ("skills", "name")):
+        ids = {_text(x.get(key)): x.get("id") for x in old.get(kind) or [] if isinstance(x, dict) and x.get("id")}
+        for x in new.get(kind) or []:
+            if isinstance(x, dict) and ids.get(_text(x.get(key))):
+                x["id"] = ids[_text(x.get(key))]
+    return new
+
+
+def _for_model(profile: dict) -> dict:
+    """A bank in the shape the model reads and writes (bullets as plain strings, no ids)."""
+    out = {k: profile.get(k) for k in ("identity", "positioning", "education", "skills", "extras")}
+    out["experiences"] = [{k: v for k, v in e.items() if k not in ("id", "bullets")}
+                          | {"bullets": [_text(b.get("text") if isinstance(b, dict) else b) for b in e.get("bullets") or []]}
+                          for e in profile.get("experiences") or [] if isinstance(e, dict)]
+    out["positioning"] = [{"text": _text(p.get("text") if isinstance(p, dict) else p)} for p in out["positioning"] or []]
+    out["extras"] = [{"kind": x.get("kind"), "text": x.get("text")} for x in out["extras"] or [] if isinstance(x, dict)]
+    out["skills"] = [{"name": s.get("name"), "category": s.get("category")} for s in out["skills"] or [] if isinstance(s, dict)]
+    out["education"] = [{k: v for k, v in d.items() if k != "id"} for d in out["education"] or [] if isinstance(d, dict)]
+    out["open_questions"] = [{"question": q, "choices": question_choices().get(q, [])} for q in profile.get("open_questions") or []]
+    return out
+
+
+def settle(engine, cfg: Config, profile: dict, answers: list[dict]) -> dict:
+    """Apply the person's answers to open questions. → {"bank", "changes", "choices"}. Nothing is saved
+    to profile.yaml here: the result goes back into the review page, where the person checks it."""
+    import json
+    from .llm import EngineError, provider
+    from .prompts_setup import SETTLE_SCHEMA, settle_prompt
+    answers = [{"question": _text(a.get("question")), "answer": " ".join(str(a.get("answer") or "").split())[:2000]}
+               for a in answers if _text(a.get("question")) and str(a.get("answer") or "").strip()]
+    if not answers:
+        raise ValueError("Answer at least one question first.")
+    if provider(cfg) == "none":
+        raise ValueError("No AI is connected, so fix the lines yourself and remove the questions you have settled.")
+    asked = {a["question"] for a in answers}
+    raw = engine.call("import", settle_prompt(json.dumps(_for_model(profile), ensure_ascii=False, indent=1), answers),
+                      SETTLE_SCHEMA, model=cfg["ai"]["models"].get("import", "opus"))
+    new = raw.get("bank") or {}
+    if not new.get("experiences") and profile.get("experiences"):
+        raise EngineError("the AI sent back a bank with no jobs in it, so nothing was changed")
+    choices = {q: c for q, c in question_choices().items() if q not in asked}
+    choices.update(split_questions(new))
+    untouched = [q for q in profile.get("open_questions") or [] if q not in asked]
+    new["open_questions"] = list(dict.fromkeys(untouched + [q for q in new["open_questions"] if not any(_same(q, u) for u in untouched)]))
+    for key in ("confirmed_facts", "never_claim", "never_phrases", "guard_titles"):
+        if profile.get(key) is not None:
+            new[key] = profile[key]
+    made = tidy(reattach_ids(profile, new))
+    db.kv_set("setup:question_choices", choices)
+    settled = (db.kv_get("setup:settled") or []) + [{**a, "at": now_iso()} for a in answers]
+    db.kv_set("setup:settled", settled[-100:])
+    if draft() is not None:
+        set_draft(made)
+    return {"bank": made, "changes": [_text(c) for c in raw.get("changes") or [] if _text(c)], "choices": choices}
+
+
 def merge(old: dict, new: dict) -> tuple[dict, int]:
     """Add what `new` has that `old` lacks. Never removes or rewrites a line that is already there, so
     packets that cite the old bank keep working. → (merged bank, lines added)."""
@@ -697,6 +791,7 @@ def build_draft(engine, cfg: Config) -> dict:
         try:
             raw = engine.call("import", bank_prompt(docs, typed, cats), BANK_SCHEMA,
                               model=cfg["ai"]["models"].get("import", "opus"))
+            db.kv_set("setup:question_choices", {**question_choices(), **split_questions(raw)})
             made = tidy(raw)
         except EngineError as e:
             if not li:

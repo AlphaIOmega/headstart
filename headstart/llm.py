@@ -68,16 +68,16 @@ PROVIDERS: dict[str, dict] = {
                     "blurb": "Your Claude subscription, through the Claude Code app's command-line tool. No key and no per-use bill.",
                     "tiers": {"fast": "haiku", "balanced": "sonnet", "strong": "opus"}},
     "anthropic": {"label": "Claude", "name": "Claude API key", "kind": "api",
-                  "blurb": "A key from the Claude developer console. Pay per use.",
+                  "blurb": "A key from the Claude developer console. Costs extra: billed per use, separately from any Claude subscription.",
                   "key_url": "https://platform.claude.com/settings/keys", "key_hint": "sk-ant-…",
                   "tiers": {"fast": "claude-haiku-5-5", "balanced": "claude-sonnet-5-5", "strong": "claude-opus-5-5"}},
     "openai": {"label": "ChatGPT", "name": "OpenAI API key", "kind": "api",
-               "blurb": "A key from the OpenAI developer platform. Pay per use; a ChatGPT subscription does not include it.",
+               "blurb": "A key from the OpenAI developer platform. Costs extra: billed per use, separately from any ChatGPT subscription.",
                "key_url": "https://platform.openai.com/api-keys", "key_hint": "sk-…",
                "base_url": "https://api.openai.com/v1", "tiers": {}},
     "gemini": {"label": "Gemini", "name": "Gemini API key", "kind": "api",
-               "blurb": "A key from Google AI Studio. Has a free allowance, then pay per use.",
-               "key_url": "https://aistudio.google.com/apikey", "key_hint": "AIza…",
+               "blurb": "A key from Google AI Studio. Free while billing is off on its Google project (Google limits how much you can use each day); pay per use once billing is on.",
+               "key_url": "https://aistudio.google.com/apikey", "key_hint": "AIza…", "free_tier": True,
                "base_url": "https://generativelanguage.googleapis.com/v1beta", "tiers": {}},
     "ollama": {"label": "Local AI", "name": "Ollama (on this computer)", "kind": "local",
                "blurb": "A model running on this computer through Ollama. Free and private; quality depends on the model.",
@@ -135,7 +135,8 @@ def price(cfg: Config, model: str) -> tuple[float, float] | None:
             return float(own[0]), float(own[1])
         except (TypeError, ValueError):
             return None
-    return DEFAULT_PRICES.get(model)
+    from . import prices
+    return prices.lookup(cfg, model) or DEFAULT_PRICES.get(model)
 
 
 def _midnight_iso() -> str:
@@ -323,8 +324,13 @@ def _http_error(name: str, status: int, body: str, model: str = "") -> EngineErr
     short = " ".join((body or "").split())[:200]
     if status in (401, 403) or "api key not valid" in t or "invalid api key" in t or "api_key_invalid" in t:
         return EngineUnavailable(f"{name} rejected the key ({status}). Check it in Setup → AI connection.")
-    if status == 404 or "model_not_found" in t or ("model" in t and "not found" in t):
-        return EngineUnavailable(f"{name} has no model called \"{model}\". Pick another in Setup → AI connection.")
+    if status == 404 or "model_not_found" in t or ("model" in t and "not found" in t) or "no longer available" in t:
+        return EngineUnavailable(f"{name} will not run \"{model}\" with this key (it may be retired or not offered "
+                                 "to your account). Press Test connection in Setup → AI connection to pick one that works.")
+    if status == 429 and re.search(r"limit:\s*0\b", t):
+        # A quota of zero is not a busy minute: this key's plan does not include the model at all.
+        return EngineUnavailable(f"{name}: \"{model}\" is not included in this key's plan (its quota is zero). "
+                                 "Press Test connection in Setup → AI connection to pick one that works.")
     if status in (402, 429) or re.search(r"quota|rate limit|insufficient|billing|credit balance|resource_exhausted", t):
         return LimitReached(f"{name}: {short or status}")
     return EngineError(f"{name} answered {status}: {short}")
@@ -1094,6 +1100,80 @@ def suggest_tiers(name: str, models: list[dict]) -> dict:
     return {t: ids[0] for t in TIERS}
 
 
+# What each strength is for, shown beside the recommended model in Setup.
+TIER_WHY = {
+    "fast": "Scores every new posting, so it runs most often. The quickest, cheapest model that still follows instructions.",
+    "balanced": "Fact-checks drafts and writes short form answers and notes.",
+    "strong": "Writes your resume and cover letter, the words an employer reads. Worth the best model you have.",
+}
+_DATED = r"\d{4}-\d{2}-\d{2}|-\d{8}|-\d{4}$|-\d{3}$|preview|-exp\b|exp-|latest"
+
+
+def _family(model_id: str) -> str:
+    """gemini-2.5-pro and gemini-3-pro-preview are one family ("gemini-#-pro"): newer replaces older."""
+    return re.sub(r"\d+(?:\.\d+)*", "#", re.sub(_DATED, "", model_id.lower())).strip("-")
+
+
+def _rank(model_id: str) -> tuple:
+    """Plain names before dated, preview or experimental ones; then newest first."""
+    return (bool(re.search(_DATED, model_id, re.I)), tuple(-v for v in _version(model_id)), len(model_id))
+
+
+def shortlist(name: str, models: list[dict], limit: int = 12) -> list[str]:
+    """The models worth checking one by one: the two newest of each family, families holding the
+    usual picks first. A full listing can run to fifty ids, most of them old or dated snapshots."""
+    ids = [m["id"] for m in models]
+    picks = [v for v in suggest_tiers(name, models).values() if v in ids]
+    fams: dict[str, list[str]] = {}
+    for i in ids:
+        fams.setdefault(_family(i), []).append(i)
+    for members in fams.values():          # newest version first; a stable name before a preview of the same one
+        members.sort(key=lambda i: (tuple(-v for v in _version(i)), bool(re.search(_DATED, i, re.I)), len(i)))
+    pick_fams = {_family(p) for p in picks}
+    order = sorted(fams, key=lambda f: (f not in pick_fams, tuple(-v for v in _version(fams[f][0]))))
+    out = list(dict.fromkeys(picks))
+    for f in order:
+        for i in fams[f][:2]:
+            if i not in out:
+                out.append(i)
+    return out[:max(limit, len(picks))]
+
+
+def check_models(cfg: Config, ai: dict, ids: list[str]) -> dict[str, str]:
+    """One tiny real call per model → {id: "ok" | "busy" | why it will not run}. "busy" means the
+    provider was rate-limiting at that moment, which says nothing against the model itself."""
+    from concurrent.futures import ThreadPoolExecutor
+    eng = make_engine(candidate(cfg, ai))
+    schema = {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]}
+
+    def one(mid: str) -> tuple[str, str]:
+        try:
+            eng.call("health", "Reply with ok set to true.", schema, model=mid)
+            return mid, "ok"
+        except LimitReached as e:
+            if "Headstart's daily" in str(e):
+                return mid, str(e)
+            return mid, "busy"
+        except EngineError as e:
+            return mid, str(e)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        return dict(pool.map(one, list(dict.fromkeys(i for i in ids if i))))
+
+
+def _size(name: str) -> float:
+    """A local model's size in billions of parameters, from "qwen3:14b" or "(14.8B)"; 0 when unknown."""
+    m = re.findall(r"(\d+(?:\.\d+)?)\s*[bB]\b", name or "")
+    return float(m[-1]) if m else 0.0
+
+
+def recommend(name: str, models: list[dict]) -> dict:
+    """{tier: model id} to recommend for this provider from models that are known to run."""
+    if PROVIDERS.get(name, {}).get("kind") == "local" and models:
+        by = sorted(models, key=lambda m: _size(m.get("name") or m["id"]))
+        return {"fast": by[0]["id"], "balanced": by[len(by) // 2]["id"], "strong": by[-1]["id"]}
+    return suggest_tiers(name, models)
+
+
 def probe(cfg: Config, ai: dict, live: bool = True) -> dict:
     """Try a connection: is the tool or key there, which models does it offer, does one tiny call work?
     → {"ok", "detail", "models": [{id, name}], "tiers": {...}, "where": str}. Nothing is saved."""
@@ -1115,15 +1195,40 @@ def probe(cfg: Config, ai: dict, live: bool = True) -> dict:
     except EngineError as e:
         out["detail"] = str(e)
         return out
-    if not any(out["tiers"].get(t) for t in TIERS):
-        out["tiers"] = suggest_tiers(name, out["models"])
-        c["ai"]["tiers"] = out["tiers"]
-        eng = make_engine(c)
     if PROVIDERS[name]["kind"] == "local" and not out["models"]:
         out["detail"] = "It is running, but no model is downloaded yet."
         return out
+    out["dropped"] = []
+    if live and PROVIDERS[name]["kind"] == "api" and out["models"]:
+        # A provider's list includes models this key cannot use (retired for new accounts, not in a free
+        # plan, not a chat model). Try the likely ones and offer only those that answer.
+        names = {m["id"]: m.get("name") or m["id"] for m in out["models"]}
+        result = check_models(cfg, ai, shortlist(name, out["models"]))
+        cap = next((v for v in result.values() if "Headstart's daily" in v), "")
+        if cap:
+            out["detail"] = cap + ". Raise it below or try again tomorrow."
+            return out
+        out["models"] = [{"id": m["id"], "name": names[m["id"]], "busy": result[m["id"]] == "busy"}
+                         for m in out["models"] if result.get(m["id"]) in ("ok", "busy")]
+        out["dropped"] = [{"id": i, "why": r} for i, r in result.items() if r not in ("ok", "busy")]
+        if not out["models"]:
+            first = out["dropped"][0]["why"] if out["dropped"] else "no model answered"
+            out["detail"] = f"The key works, but none of the models tried would answer: {first}"
+            return out
+        ok_ids = {m["id"] for m in out["models"]}
+        if not all(out["tiers"].get(t) in ok_ids for t in TIERS):
+            out["tiers"] = {}
+    out["recommended"] = recommend(name, out["models"]) if out["models"] else dict(PROVIDERS[name].get("tiers") or {})
+    out["why"] = TIER_WHY
+    if not any(out["tiers"].get(t) for t in TIERS):
+        out["tiers"] = dict(out["recommended"])
+        c["ai"]["tiers"] = out["tiers"]
+        eng = make_engine(c)
     if not live:
         out.update(ok=True, detail="found")
+        return out
+    if out["dropped"] or (PROVIDERS[name]["kind"] == "api" and out["models"]):
+        out.update(ok=True, detail=f"working ({len(out['models'])} models answered)")
         return out
     ok, detail = eng.health()
     out.update(ok=ok, detail=detail)

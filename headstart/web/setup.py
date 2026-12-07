@@ -15,9 +15,10 @@ from fastapi import Body, FastAPI, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from .. import bank, db, discovery, notify, persona, security
+from .. import prices as price_list
 from .. import onboarding as ob
 from ..config import ConfigGuard, load_answers, load_companies, load_profile, save_companies, timezone_name
-from ..llm import DEFAULT_PRICES, PROVIDERS, TIERS, EngineError, engine_label, probe, provider
+from ..llm import DEFAULT_PRICES, PROVIDERS, TIERS, EngineError, TIER_WHY, check_models, engine_label, price, probe, provider
 from .more import bg_state, run_bg
 
 log = logging.getLogger(__name__)
@@ -102,6 +103,7 @@ def register(app: FastAPI, h) -> None:
     def setup_state():
         return {"read": bg_state("setup-read"), "companies": bg_state("setup-companies"),
                 "suggest": bg_state("setup-suggest"), "trial": bg_state("setup-trial"),
+                "industries": bg_state("setup-industries"),
                 "trial_result": db.kv_get("setup:trial"), "progress": db.kv_get("setup:progress") or {},
                 "open": len(discovery.open_suggestions()), "watching": len(load_companies(cfg))}
 
@@ -146,7 +148,9 @@ def register(app: FastAPI, h) -> None:
                 "prices": ai.get("prices") or {}, "spend_cap": ai.get("daily_spend_limit_usd") or 0,
                 "call_cap": ai.get("daily_call_limit"), "custom_label": ai.get("label") or "",
                 "local_context": ai.get("local_context"),
-                "default_prices": {k: list(v) for k, v in DEFAULT_PRICES.items()}}
+                "default_prices": {**{k: list(v) for k, v in DEFAULT_PRICES.items()},
+                                   **{m: list(p) for m in (ai.get("tiers") or {}).values() if m and (p := price(cfg, m))}},
+                "why": TIER_WHY}
 
     @app.get("/setup/ai", response_class=HTMLResponse)
     def ai_page(request: Request, msg: str = ""):
@@ -176,14 +180,28 @@ def register(app: FastAPI, h) -> None:
             ai["tiers"] = {}
         out = probe(cfg, ai, live=True)
         out["experimental"] = bool(PROVIDERS[ai["engine"]].get("experimental"))
+        out["prices"] = {m["id"]: list(p) for m in out.get("models") or [] if (p := price(cfg, m["id"]))}
+        if out.get("ok"):
+            db.kv_set("setup:verified", {"engine": ai["engine"], "ids": [m["id"] for m in out.get("models") or []],
+                                         "at": ob.now_iso()})
         return out
+
+    def unrunnable(ai: dict) -> dict[str, str]:
+        """Chosen models that will not run with this key. Models the last Test connection proved, within
+        the hour, are not asked again."""
+        if PROVIDERS[ai["engine"]]["kind"] != "api":
+            return {}
+        seen = db.kv_get("setup:verified") or {}
+        fresh = seen.get("engine") == ai["engine"] and str(seen.get("at") or "") >= ob.iso_in(hours=-1)
+        todo = [m for m in dict.fromkeys(ai["tiers"].values()) if m and not (fresh and m in (seen.get("ids") or []))]
+        return {m: r for m, r in check_models(cfg, ai, todo).items() if r not in ("ok", "busy")} if todo else {}
 
     @app.post("/setup/ai")
     def ai_save(payload: dict = Body(...)):
         try:
             ai = ai_settings(payload)
             label = " ".join(str(payload.get("label") or "").split())[:24]
-            prices = {}
+            prices = None if "prices" not in payload else {}
             for model, pair in (payload.get("prices") or {}).items():
                 if not str(model).strip() or pair in (None, "", [], ["", ""]):
                     continue
@@ -199,8 +217,16 @@ def register(app: FastAPI, h) -> None:
             return _json_error(e if isinstance(e, ValueError) and str(e) else ValueError("Check the numbers you typed."))
         if PROVIDERS[ai["engine"]]["kind"] != "plan" and ai["engine"] != "anthropic" and not any(ai["tiers"].values()):
             return _json_error(ValueError("Press Test connection and choose a model first."))
-        ob.save_settings(cfg, {"ai": {**ai, "label": label, "prices": prices, "daily_spend_limit_usd": cap,
-                                      "daily_call_limit": calls}})
+        bad = unrunnable(ai)
+        if bad:
+            return _json_error(ValueError("This key cannot run " + "; ".join(f"{m} ({why})" for m, why in bad.items())
+                                          + ". Press Test connection again and choose from the list."))
+        changes = {**ai, "label": label, "daily_spend_limit_usd": cap, "daily_call_limit": calls}
+        if prices is not None:
+            changes["prices"] = prices
+        ob.save_settings(cfg, {"ai": changes})
+        if PROVIDERS[ai["engine"]]["kind"] in ("api", "plan"):
+            run_bg("prices", lambda: price_list.refresh(cfg))
         from .. import pipeline
         pipeline.mark_engine_up()
         ob.mark("ai")
@@ -242,6 +268,10 @@ def register(app: FastAPI, h) -> None:
                     added.append(f"{f.filename} (LinkedIn export: {len(li['positions'])} positions, {len(li['skills'])} skills)")
                 else:
                     text = await asyncio.to_thread(ob.read_file, f.filename, data)
+                    if kind == "linkedin" and f.filename.lower().endswith(".pdf"):
+                        for i in reversed([i for i, s in enumerate(ob.sources())
+                                           if s["kind"] == "linkedin" and s["name"].lower().endswith(".pdf")]):
+                            ob.remove_source(i)
                     ob.add_source(kind, f.filename, text)
                     added.append(f.filename)
             except ob.Unreadable as e:
@@ -284,7 +314,19 @@ def register(app: FastAPI, h) -> None:
         profile = {**profile, "identity": {**(profile.get("identity") or {}),
                                            **{k: v for k, v in (db.kv_get("setup:identity") or {}).items() if v}}}
         return wiz(request, "review", msg, bank=profile, is_draft=bool(d), categories=persona.skill_categories(cfg),
-                   problems=bank.problems(profile), notes=db.kv_get("setup:notes") or [])
+                   problems=bank.problems(profile), notes=db.kv_get("setup:notes") or [], choices=ob.question_choices(),
+                   connected=provider(cfg) != "none", label=engine_label(cfg))
+
+    @app.post("/setup/review/settle")
+    async def review_settle(payload: dict = Body(...)):
+        """The person's answers to the open questions → the bank with them applied, back into the editor."""
+        try:
+            current = ob.tidy(payload.get("bank") or {}, keep=load_profile(cfg))
+            return {"ok": True, **await asyncio.to_thread(ob.settle, engine(), cfg, current, payload.get("answers") or [])}
+        except ValueError as e:
+            return _json_error(e)
+        except EngineError as e:
+            return _json_error(ValueError(f"{engine_label(cfg)} could not apply the answers: {e}"), 502)
 
     @app.post("/setup/review")
     def review_save(payload: dict = Body(...)):
@@ -383,19 +425,39 @@ def register(app: FastAPI, h) -> None:
     def companies(request: Request, msg: str = ""):
         sug = discovery.open_suggestions()
         watched = load_companies(cfg)
+        from ..prompts_more import EMPLOYER_KINDS
         return wiz(request, "companies", msg, suggestions=[s for s in sug if s["kind"] == "company"],
+                   industries=db.kv_get("discover:industries") or [], prefs=discovery.prefs(), kinds=EMPLOYER_KINDS,
+                   areas=[a["name"] for a in cfg["search"].get("areas") or []], role=persona.role(cfg) or "your kind of role",
                    packs=[{**p, "count": len(p["companies"])} for p in discovery.packs()],
                    watched=watched, readable=sum(1 for c in watched if c.get("source") and c.get("board")),
                    connected=provider(cfg) != "none", label=engine_label(cfg),
-                   states={"suggest": bg_state("setup-suggest"), "companies": bg_state("setup-companies")},
+                   states={"suggest": bg_state("setup-suggest"), "companies": bg_state("setup-companies"),
+                           "industries": bg_state("setup-industries")},
                    prog=db.kv_get("setup:progress") or {})
 
+    @app.post("/setup/companies/industries")
+    def companies_industries():
+        run_bg("setup-industries", lambda: discovery.industries(cfg, engine()))
+        return _back("/setup/companies")
+
     @app.post("/setup/companies/suggest")
-    def companies_suggest(how: str = Form("ai"), pack: str = Form("")):
+    async def companies_suggest(request: Request):
+        form = await request.form()
+        how, pack = str(form.get("how") or "ai"), str(form.get("pack") or "")
         if how == "pack":
             n = discovery.from_pack(cfg, pack or None)
             return _back("/setup/companies", f"{n} companies from the starter pack are listed below. Tick the ones to watch.")
-        run_bg("setup-suggest", lambda: discovery.from_ai(cfg, engine()))
+        from ..prompts_more import EMPLOYER_KINDS
+        if how == "more":
+            choice = discovery.prefs()
+        else:
+            own = [w for w in (" ".join(x.split())[:40] for x in str(form.get("own") or "").split(",")) if w]
+            choice = {"industries": list(dict.fromkeys([str(x)[:40] for x in form.getlist("industry")] + own))[:25],
+                      "kinds": [k for k in form.getlist("kind") if k in EMPLOYER_KINDS],
+                      "local": bool(form.get("local"))}
+            db.kv_set("discover:prefs", choice)
+        run_bg("setup-suggest", lambda: discovery.from_ai(cfg, engine(), choice, count=40))
         return _back("/setup/companies")
 
     def add_many(ids: list[int]) -> None:
@@ -487,10 +549,17 @@ def register(app: FastAPI, h) -> None:
         return resp
 
     @app.post("/setup/phone")
-    def phone_save(server: str = Form("https://ntfy.sh"), topic: str = Form(""), token: str = Form(""),
+    def phone_save(request: Request, server: str = Form("https://ntfy.sh"), topic: str = Form(""), token: str = Form(""),
                    public_url: str = Form(""), quiet_start: str = Form(""), quiet_end: str = Form(""),
-                   digest: str = Form(""), tz: str = Form("")):
+                   digest: str = Form(""), tz: str = Form(""), new_password: str = Form(""), new_password2: str = Form("")):
         import re
+        if new_password or new_password2:
+            if new_password != new_password2:
+                return _back("/setup/phone", "The two passwords are different. Type the same one in both boxes.")
+            if len(new_password) < 8:
+                return _back("/setup/phone", "Choose a password of at least 8 characters.")
+            if len(new_password) > 200 or new_password.strip() != new_password:
+                return _back("/setup/phone", "Choose a password with no spaces at the start or end, under 200 characters.")
         topic = topic.strip()
         if topic and not re.fullmatch(r"[A-Za-z0-9_-]{6,64}", topic):
             return _back("/setup/phone", "A topic is 6 to 64 letters, digits, dashes or underscores.")
@@ -516,8 +585,16 @@ def register(app: FastAPI, h) -> None:
             if not public_url.strip().startswith(("http://", "https://")):
                 return _back("/setup/phone", "The dashboard address should start with http:// or https://")
             changes["dashboard"] = {"public_url": public_url.strip().rstrip("/")}
+        if new_password and new_password != cfg["dashboard"].get("password"):
+            changes.setdefault("dashboard", {})["password"] = new_password
         ob.save_settings(cfg, changes)
-        return after("phone")
+        if new_password:
+            # Every other signed-in device has to sign in again with the new password; this browser stays in.
+            import hashlib
+            mine = request.cookies.get("hs_session") or ""
+            keep = "session:" + hashlib.sha256(mine.encode()).hexdigest() if mine else ""
+            db.x("DELETE FROM kv WHERE k LIKE 'session:%' AND k<>?", (keep,))
+        return after("phone", "Your new dashboard password is saved." if new_password else "")
 
     @app.post("/setup/phone/test")
     def phone_test():
@@ -565,6 +642,7 @@ def register(app: FastAPI, h) -> None:
                    label=engine_label(cfg), connected=provider(cfg) != "none", todo=todo,
                    experimental=bool((PROVIDERS.get(provider(cfg)) or {}).get("experimental")),
                    kind=(PROVIDERS.get(provider(cfg)) or {}).get("kind"),
+                   free_tier=bool((PROVIDERS.get(provider(cfg)) or {}).get("free_tier")),
                    summary={"entries": len(bank.index(profile)), "titles": len(cfg["search"]["titles"].get("core") or []),
                             "boards": sum(1 for c in watched if c.get("source") and c.get("board")), "companies": len(watched),
                             "topic": bool(cfg["notify"]["ntfy"].get("topic"))},
@@ -576,7 +654,11 @@ def register(app: FastAPI, h) -> None:
         if bank.problems(load_profile(cfg)):
             return _back("/setup/finish", "Finish the \"Check the facts\" step first.")
         db.kv_del("setup:trial")
-        run_bg("setup-trial", lambda: ob.run_trial(engine(), cfg, progress=lambda s: db.kv_set("setup:progress", {"trial": s})))
+
+        def trial():
+            price_list.refresh(cfg)            # so the trial can say what it cost (or would have, on a plan)
+            return ob.run_trial(engine(), cfg, progress=lambda s: db.kv_set("setup:progress", {"trial": s}))
+        run_bg("setup-trial", trial)
         return _back("/setup/finish")
 
     @app.post("/setup/finish/trial/clear")

@@ -1,8 +1,8 @@
 /* Headstart. Cool paper, navy ink; the one loud element is each role's age clock. */
 :root {
-  --paper: #eef1f5; --card: #f9fafc; --ink: #14213d; --ink-2: #47536e; --ink-3: #7f8aa1;
+  --paper: #eef1f5; --card: #f9fafc; --ink: #14213d; --ink-2: #47536e; --ink-3: #5a6680;
   --line: #d3dae4; --line-2: #e3e8ef;
-  --fresh: #17804a; --warm: #b96a08; --stale: #8c95a6;
+  --fresh: #13703f; --warm: #94550a; --stale: #8c95a6;
   --bad: #b3261e; --bad-bg: #fbeceb; --warn-bg: #fdf3e1; --good-bg: #e6f4ec;
   --btn: #14213d; --btn-ink: #f4f6fa;
   --sans: "Avenir Next", Avenir, -apple-system, "Segoe UI", system-ui, sans-serif;
@@ -10,7 +10,7 @@
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --paper: #0f1420; --card: #171d2b; --ink: #e6eaf2; --ink-2: #a9b3c7; --ink-3: #76819a;
+    --paper: #0f1420; --card: #171d2b; --ink: #e6eaf2; --ink-2: #b3bccf; --ink-3: #8b96ad;
     --line: #2a3346; --line-2: #212a3b;
     --fresh: #4cc38a; --warm: #e5a23d; --stale: #6f7a91;
     --bad: #f0827b; --bad-bg: #3a1c1c; --warn-bg: #3a2d14; --good-bg: #15301f;
@@ -20,7 +20,10 @@
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.45 var(--sans); }
-a { color: inherit; }
+a { color: inherit; text-underline-offset: .15em; }
+::placeholder { color: var(--ink-3); opacity: 1; }
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }
 h1 { font-size: 1.35rem; line-height: 1.2; margin: 0 0 .15rem; font-weight: 600; }
 h2 { font-size: .95rem; font-weight: 600; margin: 1.75rem 0 .5rem; color: var(--ink-2); }
 h3 { font-size: .95rem; font-weight: 600; margin: 1.1rem 0 .3rem; }

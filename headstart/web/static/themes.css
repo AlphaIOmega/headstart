@@ -59,12 +59,12 @@
 
 /* ---- 1. Glassmorphism ------------------------------------------------------------------ */
 [data-theme=glass] {
-  --bg: radial-gradient(1100px 700px at 90% -10%, rgba(168, 85, 247, .35), transparent 60%), linear-gradient(140deg, #150a3a, #2c1d84 42%, #1d4ed8 80%, #0ea5e9);
-  --paper: rgba(255, 255, 255, .08); --card: rgba(255, 255, 255, .11); --card-hover: rgba(255, 255, 255, .17);
-  --ink: #fff; --ink-2: rgba(255, 255, 255, .82); --ink-3: rgba(255, 255, 255, .62);
+  --bg: radial-gradient(1100px 700px at 90% -10%, rgba(168, 85, 247, .35), transparent 60%), linear-gradient(140deg, #150a3a, #2c1d84 42%, #1e3a8a 78%, #1e40af);
+  --paper: rgba(255, 255, 255, .07); --card: rgba(255, 255, 255, .09); --card-hover: rgba(255, 255, 255, .14);
+  --ink: #fff; --ink-2: rgba(255, 255, 255, .94); --ink-3: rgba(255, 255, 255, .86);
   --line: rgba(255, 255, 255, .24); --line-2: rgba(255, 255, 255, .14);
-  --fresh: #67e8f9; --warm: #fcd34d; --stale: rgba(255, 255, 255, .55);
-  --bad: #fda4af; --bad-bg: rgba(244, 63, 94, .2); --warn-bg: rgba(251, 191, 36, .16); --good-bg: rgba(52, 211, 153, .18);
+  --fresh: #a5f3fc; --warm: #fcd34d; --stale: rgba(255, 255, 255, .7);
+  --bad: #fecdd3; --bad-bg: rgba(244, 63, 94, .2); --warn-bg: rgba(251, 191, 36, .16); --good-bg: rgba(52, 211, 153, .18);
   --btn: rgba(255, 255, 255, .94); --btn-ink: #3b2a9e; --btn-r: 999px; --btn-sh: 0 0 18px rgba(196, 181, 253, .45);
   --bd: 1px solid rgba(255, 255, 255, .26); --r: 18px; --r-sm: 14px; --sh: 0 10px 30px rgba(10, 5, 40, .25);
   --blur: blur(16px) saturate(140%); --chrome: rgba(21, 10, 58, .45); --chrome-bd: 1px solid rgba(255, 255, 255, .18);
@@ -76,9 +76,9 @@
 /* ---- 2. Claymorphism ------------------------------------------------------------------- */
 [data-theme=clay] {
   --bg: radial-gradient(900px 600px at 100% 0, #d6ccff, transparent 60%), radial-gradient(700px 500px at 0 100%, #cfe0ff, transparent 60%), #e7e3ff;
-  --paper: #eeeaff; --card: #f5f2ff; --card-hover: #f8f6ff; --ink: #26215C; --ink-2: #4b44a3; --ink-3: #7a74c9;
-  --line: #d3cdf6; --line-2: #e0dbfb; --fresh: #4f46e5; --warm: #b45309; --stale: #8e88cf;
-  --bad: #be123c; --bad-bg: #ffe4ec; --warn-bg: #fff1d6; --good-bg: #dcf5ea;
+  --paper: #eeeaff; --card: #f5f2ff; --card-hover: #f8f6ff; --ink: #26215C; --ink-2: #3f3893; --ink-3: #4f489f;
+  --line: #d3cdf6; --line-2: #e0dbfb; --fresh: #3730a3; --warm: #92400e; --stale: #6d67b8;
+  --bad: #9f1239; --bad-bg: #ffe4ec; --warn-bg: #fff1d6; --good-bg: #dcf5ea;
   --bd: 0; --r: 24px; --r-sm: 18px;
   --sh: 8px 10px 18px rgba(83, 74, 183, .22), inset -5px -6px 10px rgba(83, 74, 183, .13), inset 5px 5px 10px #fff;
   --sh-sm: 5px 6px 12px rgba(83, 74, 183, .18), inset -3px -3px 6px rgba(83, 74, 183, .1), inset 3px 3px 6px #fff;
@@ -95,9 +95,9 @@
 /* ---- 3. Neo-brutalism ------------------------------------------------------------------ */
 [data-theme=brutal] {
   --bg: radial-gradient(rgba(17, 17, 17, .14) 1.2px, transparent 1.4px) 0 0 / 14px 14px, #c7d2fe;
-  --paper: #eef2ff; --card: #fff; --card-hover: #fff; --ink: #111; --ink-2: #222; --ink-3: #4b4b4b;
-  --line: #111; --line-2: #111; --fresh: #fff; --warm: #111; --stale: #111;
-  --bad: #b91c1c; --bad-bg: #fecaca; --warn-bg: #fef08a; --good-bg: #bbf7d0;
+  --paper: #eef2ff; --card: #fff; --card-hover: #fff; --ink: #111; --ink-2: #222; --ink-3: #3d3d3d;
+  --line: #111; --line-2: #111; --fresh: #166534; --warm: #111; --stale: #111;
+  --bad: #991b1b; --bad-bg: #fecaca; --warn-bg: #fef08a; --good-bg: #bbf7d0;
   --bd: 3px solid #111; --r: 0; --r-sm: 0; --sh: 5px 5px 0 #111; --sh-sm: 3px 3px 0 #111;
   --btn: #111; --btn-ink: #fde047; --btn-r: 0; --btn-bd: 3px solid #111; --btn-sh: 4px 4px 0 #8b5cf6;
   --ghost: #fff; --ghost-bd: 3px solid #111; --ghost-sh: 3px 3px 0 #111;
@@ -112,6 +112,7 @@
 [data-theme=brutal] :is(.row, .jobhead) .clock { border: 2px solid #111; padding: .35rem .15rem; font-weight: 800; text-align: center; }
 [data-theme=brutal] :is(.row, .jobhead) .clock.fresh { background: #8b5cf6; } [data-theme=brutal] :is(.row, .jobhead) .clock.warm { background: #f0abfc; }
 [data-theme=brutal] :is(.row, .jobhead) .clock.stale { background: #e5e7eb; }
+[data-theme=brutal] :is(.row, .jobhead) .clock { color: #111; }
 [data-theme=brutal] .stats .clock { color: #111 !important; }
 [data-theme=brutal] .jobhead .clock { padding: .4rem .6rem; }
 [data-theme=brutal] .alert { border: 3px solid #111; box-shadow: 4px 4px 0 #111; }
@@ -120,10 +121,10 @@
 
 /* ---- 4. Surrealism --------------------------------------------------------------------- */
 [data-theme=surreal] {
-  --bg: linear-gradient(180deg, #1e1b4b, #3b1a7a 45%, #7e3fd0 82%, #e9a8f5);
-  --paper: rgba(30, 27, 75, .5); --card: rgba(30, 27, 75, .58); --card-hover: rgba(40, 34, 98, .66);
-  --ink: #fff; --ink-2: #ede4ff; --ink-3: #c9b8f5; --line: rgba(253, 230, 138, .32); --line-2: rgba(253, 230, 138, .18);
-  --fresh: #fde68a; --warm: #f9a8d4; --stale: #c4b5fd; --bad: #fda4af; --bad-bg: rgba(244, 63, 94, .2);
+  --bg: linear-gradient(180deg, #1e1b4b, #3b1a7a 45%, #5b21b6 80%, #6d28d9);
+  --paper: rgba(30, 27, 75, .5); --card: rgba(30, 27, 75, .62); --card-hover: rgba(40, 34, 98, .66);
+  --ink: #fff; --ink-2: #f3edff; --ink-3: #ddd0fb; --line: rgba(253, 230, 138, .32); --line-2: rgba(253, 230, 138, .18);
+  --fresh: #fde68a; --warm: #f9a8d4; --stale: #c4b5fd; --bad: #fecdd3; --bad-bg: rgba(244, 63, 94, .2);
   --warn-bg: rgba(253, 230, 138, .14); --good-bg: rgba(110, 231, 183, .16);
   --bd: 1px solid rgba(253, 230, 138, .35); --r: 36px 12px 36px 12px; --r-sm: 22px 8px 22px 8px;
   --sh: 0 14px 34px rgba(12, 6, 40, .35); --blur: blur(7px);
@@ -149,8 +150,8 @@
   --font: "Trebuchet MS", Verdana, -apple-system, sans-serif; --head-font: "Trebuchet MS", Verdana, sans-serif;
   --paper: rgba(255, 255, 255, .7); --card: linear-gradient(180deg, rgba(255, 255, 255, .97), rgba(224, 231, 255, .82));
   --card-hover: linear-gradient(180deg, #fff, rgba(233, 236, 255, .92));
-  --ink: #1e1b4b; --ink-2: #3730a3; --ink-3: #5b5f99; --line: #a5b4fc; --line-2: #c7d2fe;
-  --fresh: #7c3aed; --warm: #2563eb; --stale: #8b8fc7; --bad: #be185d; --bad-bg: #fce7f3; --warn-bg: #fef9c3; --good-bg: #dcfce7;
+  --ink: #1e1b4b; --ink-2: #312e81; --ink-3: #3f4277; --line: #a5b4fc; --line-2: #c7d2fe;
+  --fresh: #5b21b6; --warm: #1d4ed8; --stale: #6b6fa8; --bad: #9d174d; --bad-bg: #fce7f3; --warn-bg: #fef9c3; --good-bg: #dcfce7;
   --bd: 2px solid #fff; --r: 16px; --r-sm: 14px; --sh: 0 0 0 2px #818cf8, 0 4px 0 #6366f1; --sh-sm: 0 0 0 2px #a5b4fc;
   --btn: linear-gradient(180deg, #c4b5fd, #6366f1 55%, #4338ca); --btn-ink: #fff; --btn-r: 999px; --btn-bd: 2px solid #fff;
   --btn-sh: 0 0 0 2px #6366f1, inset 0 8px 10px rgba(255, 255, 255, .35);
@@ -167,7 +168,7 @@
 /* ---- 6. Conceptual --------------------------------------------------------------------- */
 [data-theme=concept] {
   --bg: #0b0b1a; --paper: #14142c; --card: rgba(19, 19, 42, .88); --card-hover: rgba(26, 26, 56, .92);
-  --ink: #e8eaff; --ink-2: #a9aee0; --ink-3: #7c83c9; --line: #2a2f55; --line-2: #1f2346;
+  --ink: #e8eaff; --ink-2: #b4b9e8; --ink-3: #959ce0; --line: #2a2f55; --line-2: #1f2346;
   --fresh: #a78bfa; --warm: #60a5fa; --stale: #4b5185; --bad: #fb7185; --bad-bg: rgba(251, 113, 133, .12);
   --warn-bg: rgba(96, 165, 250, .1); --good-bg: rgba(167, 139, 250, .12);
   --bd: 1px solid #2a2f55; --r: 2px; --r-sm: 0; --sh: none;
@@ -191,7 +192,7 @@
   --bg: radial-gradient(rgba(154, 107, 79, .16) 1px, transparent 1.2px) 0 0 / 18px 18px, #f2e6d8;
   --font: "Avenir Next", Avenir, -apple-system, sans-serif; --head-font: Georgia, "Iowan Old Style", serif;
   --paper: #f8efe3; --card: rgba(255, 250, 242, .95); --card-hover: #fffdf8;
-  --ink: #3d2a3f; --ink-2: #5c4452; --ink-3: #8a6f66; --line: #dcc6b0; --line-2: #e8d8c6;
+  --ink: #3d2a3f; --ink-2: #5c4452; --ink-3: #6e554d; --line: #dcc6b0; --line-2: #e8d8c6;
   --fresh: #6d28d9; --warm: #c2410c; --stale: #a08a7d; --bad: #b91c1c; --bad-bg: #fde2dc; --warn-bg: #fdf0d2; --good-bg: #e6efd9;
   --bd: 1.5px dashed #9a6b4f; --r: 22px 6px 22px 6px; --r-sm: 14px 4px 14px 4px; --sh: 0 3px 0 rgba(154, 107, 79, .14);
   --btn: #4c1d95; --btn-ink: #fef3c7; --btn-r: 18px 5px 18px 5px; --btn-sh: 0 3px 0 #2e1065;
@@ -210,7 +211,7 @@
   --bg: radial-gradient(ellipse at 18% 0, rgba(255, 255, 255, .65), transparent 55%), radial-gradient(ellipse at 92% 100%, rgba(120, 90, 60, .15), transparent 50%), #efe7d9;
   --font: "Avenir Next", Avenir, -apple-system, sans-serif; --head-font: "Hiragino Mincho ProN", "Songti SC", Georgia, serif;
   --paper: #f6efe3; --card: rgba(246, 239, 227, .92); --card-hover: rgba(249, 243, 233, .96);
-  --ink: #2b2622; --ink-2: #5a514a; --ink-3: #8a8076; --line: #cfc4b2; --line-2: #ddd3c3;
+  --ink: #2b2622; --ink-2: #5a514a; --ink-3: #665d55; --line: #cfc4b2; --line-2: #ddd3c3;
   --fresh: #b3261e; --warm: #8a6d3b; --stale: #9c9488; --bad: #b3261e; --bad-bg: #f6ddd6; --warn-bg: #f3e7cf; --good-bg: #e6e8d6;
   --bd: 1px solid #d6cab6; --r: 3px 10px 4px 12px; --r-sm: 3px 8px 4px 9px; --sh: none;
   --btn: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 44' preserveAspectRatio='none'%3E%3Cpath d='M4 20 C40 6 120 4 210 5 S292 9 296 18 C298 30 270 38 190 39 S50 42 12 35 C2 31 1 25 4 20Z' fill='%23b3261e'/%3E%3C/svg%3E") center / 100% 100% no-repeat;

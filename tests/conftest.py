@@ -11,6 +11,8 @@ from headstart.config import make_config
 
 from se_preset import SE_PRESET
 
+os.environ["HEADSTART_NO_PRICE_FETCH"] = "1"          # never download the public price list during tests
+
 # The suite was written against one example search (see se_preset.py); the code itself ships blank.
 NEUTRAL_DEFAULTS = copy.deepcopy(_config.DEFAULTS)
 _config.DEFAULTS = _config._merge(_config.DEFAULTS, SE_PRESET)

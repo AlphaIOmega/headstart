@@ -18,8 +18,18 @@
     <label for="public_url">The address pushes link to</label>
     <input id="public_url" name="public_url" type="text" value="{{ public_url }}" autocapitalize="none" spellcheck="false">
     <p class="sub small" style="margin:.3rem 0 0">On your home Wi-Fi this computer is at <code>{{ lan }}</code>, and that address works from your phone while you are home. To open links when you are out, put this computer and your phone on a private network such as Tailscale and use its address here. Never put {{ app_name() }} on the open internet.</p>
-    <p class="sub small">{% if password_set %}The dashboard asks for a password when opened from another device. It was shown when you installed.{% else %}No dashboard password is set.{% endif %}</p>
-    {% if password_set %}<details><summary class="sub small">Show the dashboard password</summary><p><code class="wiz-code">{{ password }}</code></p></details>{% endif %}
+  </div>
+  <h2>Your dashboard password</h2>
+  <div class="card">
+    <p class="sub" style="margin-top:0">Your phone, or any other device, asks for this password the first time it opens {{ app_name() }}. {% if password_set %}{{ app_name() }} made a random one for you; choose your own here so you can remember it.{% endif %} This computer never asks.</p>
+    <div class="inline">
+      <div style="flex:1;min-width:12rem"><label for="new_password">Choose a password</label>
+        <input id="new_password" name="new_password" type="password" autocomplete="new-password" minlength="8" aria-describedby="pw-hint"></div>
+      <div style="flex:1;min-width:12rem"><label for="new_password2">Type it again</label>
+        <input id="new_password2" name="new_password2" type="password" autocomplete="new-password" minlength="8"></div>
+    </div>
+    <p class="sub small" id="pw-hint" style="margin:.3rem 0 0">At least 8 characters. A short phrase you will remember works well, like three words. Leave both boxes blank to keep {% if password_set %}the current one{% else %}things as they are{% endif %}. Changing it signs out your other devices.</p>
+    {% if password_set %}<details style="margin-top:.6rem"><summary class="sub small">Show the current password</summary><p><code class="wiz-code">{{ password }}</code></p></details>{% endif %}
   </div>
   <h2>When to stay quiet</h2>
   <div class="card">

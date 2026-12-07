@@ -1,4 +1,18 @@
 {% extends "setup_base.html" %}
+{% macro upload(kind, accept, label) %}
+  <form method="post" action="/setup/history/upload" enctype="multipart/form-data" class="wiz-upload" data-auto>
+    <input type="hidden" name="kind" value="{{ kind }}">
+    <label class="btn small wiz-file">{{ label }}<input type="file" name="files" accept="{{ accept }}" multiple required></label>
+    <button class="btn small ghost" type="submit" data-nojs>Add</button>
+    <small role="status" data-upload-status></small>
+  </form>
+{% endmacro %}
+{% macro added(kind) %}
+  {% for s in sources %}{% if s.kind == kind %}
+  <div class="wiz-have"><span>✓ <b>{{ s.name }}</b> added</span>
+    <form method="post" action="/setup/history/remove"><input type="hidden" name="index" value="{{ loop.index0 }}"><button class="btn small ghost" type="submit" aria-label="Remove {{ s.name }}">Remove</button></form></div>
+  {% endif %}{% endfor %}
+{% endmacro %}
 {% block step %}
 <h1>Bring in your history</h1>
 <p class="sub">Give {{ app_name() }} what you already have: your LinkedIn profile, any resumes, any cover letters. {{ label if connected else "The AI you connect" }} merges them into one list of facts, and at the next step you correct it. More documents make better drafts; one is enough to start.</p>
@@ -15,16 +29,14 @@
   <p class="sub" style="margin-top:0">LinkedIn does not let other programs read profiles, so {{ app_name() }} never visits it. You save your own profile from LinkedIn and hand the file over. It takes about a minute.</p>
   <ol class="wiz-list">
     <li>{% if linkedin %}<a href="{{ linkedin }}" target="_blank" rel="noopener noreferrer">Open your profile</a> ({{ linkedin.replace("https://www.", "") }}).{% else %}Open your LinkedIn profile. (You gave no address at step 1; <a href="/setup/you">add it</a> for a direct link.){% endif %}</li>
-    <li>Under your name, press <b>Resources</b> (or <b>More</b>), then <b>Save to PDF</b>.</li>
-    <li>Upload the PDF here.</li>
+    <li>Under your name and headline, press the <b>⋯</b> button (three dots).</li>
+    <li>Choose <b>Save to PDF</b>. LinkedIn downloads a file, usually called <code>Profile.pdf</code>.</li>
+    <li>Choose that file below. It is added as soon as you pick it.</li>
   </ol>
-  <form method="post" action="/setup/history/upload" enctype="multipart/form-data" class="wiz-upload">
-    <input type="hidden" name="kind" value="linkedin">
-    <input type="file" name="files" accept=".pdf,.zip,application/pdf,application/zip" multiple required aria-label="LinkedIn profile PDF or data export">
-    <button class="btn small" type="submit">Add</button>
-  </form>
+  {{ upload("linkedin", ".pdf,.zip,application/pdf,application/zip", "Choose your LinkedIn PDF") }}
+  {{ added("linkedin") }}
   <details style="margin-top:.7rem"><summary>For a fuller import: LinkedIn's data export</summary>
-    <p class="sub small">LinkedIn can send you everything on your profile as a .zip file, which {{ app_name() }} reads exactly, with no AI. On LinkedIn: <b>Me → Settings &amp; Privacy → Data privacy → Get a copy of your data</b>, choose the smaller export (it needs Profile, Positions, Education and Skills), and request it. LinkedIn emails a download link, usually within minutes, sometimes within a day. Upload the .zip with the same Add button above, now or whenever it arrives; anything new is merged in.</p>
+    <p class="sub small">LinkedIn can send you everything on your profile as a .zip file, which {{ app_name() }} reads exactly, with no AI. On LinkedIn: <b>Me → Settings &amp; Privacy → Data privacy → Get a copy of your data</b>, choose the smaller export (it needs Profile, Positions, Education and Skills), and request it. LinkedIn emails a download link, usually within minutes, sometimes within a day. Choose the .zip with the same button above, now or whenever it arrives; anything new is merged in.</p>
   </details>
   {% if export %}<div class="wiz-have">✓ LinkedIn data export read: {{ export.positions|length }} positions, {{ export.education|length }} schools, {{ export.skills|length }} skills.
     <form method="post" action="/setup/history/remove" style="display:inline"><input type="hidden" name="export" value="1"><button class="btn small ghost" type="submit">Remove</button></form></div>{% endif %}
@@ -33,21 +45,15 @@
 <h2>2. Resumes</h2>
 <div class="card">
   <p class="sub" style="margin-top:0">Every version you have. Different versions tailored for different jobs are useful: each one may hold facts the others left out.</p>
-  <form method="post" action="/setup/history/upload" enctype="multipart/form-data" class="wiz-upload">
-    <input type="hidden" name="kind" value="resume">
-    <input type="file" name="files" accept=".pdf,.docx,.txt,.md,.rtf" multiple required aria-label="Resume files">
-    <button class="btn small" type="submit">Add</button>
-  </form>
+  {{ upload("resume", ".pdf,.docx,.txt,.md,.rtf", "Choose resume files") }}
+  {{ added("resume") }}
 </div>
 
 <h2>3. Cover letters <span class="sub small">optional</span></h2>
 <div class="card">
   <p class="sub" style="margin-top:0">Letters you wrote yourself show how you write, so drafts sound like you.</p>
-  <form method="post" action="/setup/history/upload" enctype="multipart/form-data" class="wiz-upload">
-    <input type="hidden" name="kind" value="letter">
-    <input type="file" name="files" accept=".pdf,.docx,.txt,.md,.rtf" multiple required aria-label="Cover letter files">
-    <button class="btn small" type="submit">Add</button>
-  </form>
+  {{ upload("letter", ".pdf,.docx,.txt,.md,.rtf", "Choose cover letter files") }}
+  {{ added("letter") }}
 </div>
 
 <details class="card"><summary><b>Or paste text</b></summary>

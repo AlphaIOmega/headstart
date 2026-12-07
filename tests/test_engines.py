@@ -464,3 +464,61 @@ def test_suggest_tiers_prefers_stable_names():
     models = [{"id": i} for i in ("gemini-9-pro", "gemini-9-pro-preview-05-06", "gemini-9-flash", "gemini-9-flash-lite", "gemini-8-pro")]
     assert llm.suggest_tiers("gemini", models) == {"fast": "gemini-9-flash-lite", "balanced": "gemini-9-flash", "strong": "gemini-9-pro"}
     assert llm.suggest_tiers("ollama", [{"id": "qwen9:14b"}]) == {"fast": "qwen9:14b", "balanced": "qwen9:14b", "strong": "qwen9:14b"}
+
+
+# ---- only models that run are offered ------------------------------------------------------------
+
+def test_probe_offers_only_models_that_answer(tmp_path, stand):
+    """A provider's list can include a model this key cannot use (retired for new accounts). Test
+    connection tries each likely one and leaves out those that will not run."""
+    def script(path, body, headers):
+        if "gemini-9-pro" in path:
+            return 404, {"error": {"code": 404, "message": "This model models/gemini-9-pro is no longer available to new users.",
+                                   "status": "NOT_FOUND"}}
+        return 200, {"candidates": [{"content": {"parts": [{"text": json.dumps({"ok": True})}]}, "finishReason": "STOP"}],
+                     "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 2}}
+    stand.script = script
+    c = cfg_for(tmp_path, engine="")
+    out = llm.probe(c, {"engine": "gemini", "api_key": "AIza-test", "base_url": stand.url})
+    assert out["ok"], out
+    assert [m["id"] for m in out["models"]] == ["gemini-9-flash"]
+    assert [d["id"] for d in out["dropped"]] == ["gemini-9-pro"] and "will not run" in out["dropped"][0]["why"]
+    assert set(out["recommended"].values()) == {"gemini-9-flash"} and set(out["tiers"].values()) == {"gemini-9-flash"}
+    assert out["why"]["strong"]
+
+
+def test_zero_quota_is_unavailable_not_a_pause():
+    e = llm._http_error("Gemini", 429, '{"error": {"message": "Quota exceeded for metric: generate_content_free_tier_requests, limit: 0, model: gemini-9-pro"}}', "gemini-9-pro")
+    assert isinstance(e, llm.EngineUnavailable) and "not included" in str(e)
+    assert isinstance(llm._http_error("Gemini", 429, "Resource has been exhausted, limit: 15", "m"), llm.LimitReached)
+
+
+def test_shortlist_keeps_the_newest_of_each_family():
+    ids = ["gemini-1.5-pro", "gemini-2.5-pro", "gemini-3-pro-preview", "gemini-3-flash", "gemini-2.5-flash",
+           "gemini-2.0-flash-001", "gemini-2.5-flash-lite"]
+    short = llm.shortlist("gemini", [{"id": i} for i in ids])
+    assert "gemini-1.5-pro" not in short and {"gemini-2.5-pro", "gemini-3-pro-preview", "gemini-3-flash", "gemini-2.5-flash-lite"} <= set(short)
+
+
+def test_local_recommendation_puts_the_biggest_model_on_writing():
+    models = [{"id": "a:3b", "name": "a:3b (3B)"}, {"id": "b:32b", "name": "b:32b (32B)"}, {"id": "c:14b", "name": "c:14b (14B)"}]
+    assert llm.recommend("ollama", models) == {"fast": "a:3b", "balanced": "c:14b", "strong": "b:32b"}
+
+
+# ---- prices from the public list ------------------------------------------------------------------
+
+def test_public_price_list_is_parsed_checked_and_used(tmp_path):
+    from headstart import prices
+    c = cfg_for(tmp_path, engine="gemini")
+    sample = {f"filler-{i}": {"input_cost_per_token": 1e-6, "output_cost_per_token": 2e-6} for i in range(60)}
+    sample.update({"gemini/gemini-9-flash": {"input_cost_per_token": 3e-7, "output_cost_per_token": 2.5e-6},
+                   "silly": {"input_cost_per_token": 5, "output_cost_per_token": 5},
+                   "sample_spec": {"note": "not a model"}})
+    assert prices.refresh(c, force=True, fetch=lambda: json.dumps(sample).encode()) > 50
+    assert llm.price(c, "gemini-9-flash") == (0.3, 2.5), "the bare name finds the provider-prefixed entry"
+    assert llm.price(c, "silly") is None, "absurd prices are dropped"
+    c["ai"]["prices"] = {"gemini-9-flash": [1, 1]}
+    assert llm.price(c, "gemini-9-flash") == (1.0, 1.0), "the person's own price wins"
+    # a broken download keeps the saved copy
+    assert prices.refresh(c, force=True, fetch=lambda: b"{}") == 0 and prices.lookup(c, "gemini-9-flash") == (0.3, 2.5)
+    assert prices.refresh(c, force=True, fetch=lambda: b"<html>not json") == 0

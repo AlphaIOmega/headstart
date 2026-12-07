@@ -541,6 +541,7 @@ def test_saved_key_is_never_shown_again(cfg):
     page = c.get("/setup/ai").text
     assert "THIS-IS-SECRET" not in page and "9f3a" in page and "Ask ChatGPT" in page
     # saving again with the key box left blank keeps the key
+    db.kv_set("setup:verified", {"engine": "openai", "ids": ["m"], "at": ob.now_iso()})   # as Test connection leaves it
     r = c.post("/setup/ai", json={"engine": "openai", "api_key": "", "tiers": {"fast": "m", "balanced": "m", "strong": "m"}, "call_cap": 250})
     assert r.json()["ok"] and cfg["ai"]["api_key"] == "sk-test-THIS-IS-SECRET-9f3a"
     # switching to a plan login drops it from the file
@@ -784,3 +785,120 @@ def test_windows_task_xml_is_accepted_by_task_scheduler(tmp_path):
             assert str(tmp_path).lower() in q.lower(), "status() finds this copy's folder in the task's details"
         finally:
             subprocess.run(["schtasks", "/Delete", "/F", "/TN", name], capture_output=True)
+
+
+# ---- check the facts: questions with choices, answers applied by the AI -----------------------------
+
+def test_open_questions_keep_their_choices(cfg):
+    raw = {"open_questions": [{"question": "Which title should resumes use?", "choices": ["Multimedia Specialist", "Esports Multimedia Specialist"]},
+                              {"question": "When did the second role start?", "choices": []}, "A plain one?"]}
+    choices = ob.split_questions(raw)
+    assert raw["open_questions"] == ["Which title should resumes use?", "When did the second role start?", "A plain one?"]
+    assert choices == {"Which title should resumes use?": ["Multimedia Specialist", "Esports Multimedia Specialist"]}
+
+
+def test_answers_are_applied_and_unchanged_lines_keep_their_ids(cfg):
+    profile = ob.tidy({"identity": {"name": "Pat Example"},
+                       "experiences": [{"employer": "Mile High Supply Co.", "title": "AP Specialist", "start": "2022-03",
+                                        "bullets": ["Process about 1,200 vendor invoices a month in NetSuite."]}],
+                       "open_questions": ["Is 'AP Specialist' the title to use?", "Anything else?"]})
+    old_job, old_line = profile["experiences"][0]["id"], profile["experiences"][0]["bullets"][0]["id"]
+    reply = {"bank": {"identity": {"name": "Pat Example"}, "positioning": [], "education": [], "skills": [], "extras": [],
+                      "experiences": [{"employer": "Mile High Supply Co.", "title": "Senior Accounts Payable Specialist", "start": "2022-03",
+                                       "bullets": ["Process about 1,200 vendor invoices a month in NetSuite."]}],
+                      "open_questions": []},
+             "changes": ["Changed the Mile High Supply Co. title to Senior Accounts Payable Specialist."]}
+    eng = MockEngine(cfg, {"import": reply})
+    out = ob.settle(eng, cfg, profile, [{"question": "Is 'AP Specialist' the title to use?", "answer": "No: Senior Accounts Payable Specialist"}])
+    job = out["bank"]["experiences"][0]
+    assert job["title"] == "Senior Accounts Payable Specialist" and job["id"] == old_job and job["bullets"][0]["id"] == old_line
+    assert out["bank"]["open_questions"] == ["Anything else?"], "an unanswered question stays open"
+    assert out["changes"] and "Senior Accounts Payable" in eng.calls[-1][1]
+    with pytest.raises(ValueError):
+        ob.settle(eng, cfg, profile, [{"question": "Anything else?", "answer": "  "}])
+
+
+def test_settle_route_returns_the_updated_bank(cfg):
+    c = TestClient(make_app(cfg))
+    bank_in = {"identity": {"name": "Pat"}, "experiences": [{"employer": "X", "title": "Y", "start": "2020-01", "bullets": [{"text": "Did a thing well."}]}],
+               "open_questions": ["Q?"]}
+    r = c.post("/setup/review/settle", json={"bank": bank_in, "answers": [{"question": "Q?", "answer": "Yes"}]})
+    assert r.status_code == 200 and r.json()["ok"] and "bank" in r.json()
+    assert c.post("/setup/review/settle", json={"bank": bank_in, "answers": []}).status_code == 400
+
+
+# ---- phone step: a password the person chooses ------------------------------------------------------
+
+def test_person_can_choose_the_dashboard_password(cfg):
+    ob.ensure_basics(cfg)
+    c = TestClient(make_app(cfg), client=("127.0.0.1", 5555))
+    c.get(f"/setup/enter?key={ob.new_entry_key()}")
+    base = {"topic": "", "quiet_start": "23:00", "quiet_end": "06:30"}
+    r = c.post("/setup/phone", data={**base, "new_password": "three blue owls", "new_password2": "three blue ow1s"}, follow_redirects=False)
+    assert "different" in r.headers["location"] and cfg["dashboard"]["password"] != "three blue owls"
+    r = c.post("/setup/phone", data={**base, "new_password": "short", "new_password2": "short"}, follow_redirects=False)
+    assert "8" in r.headers["location"]
+    db.kv_set("session:someone-else", {"expires": "2999-01-01"})
+    r = c.post("/setup/phone", data={**base, "new_password": "three blue owls", "new_password2": "three blue owls"}, follow_redirects=False)
+    assert r.status_code == 303 and cfg["dashboard"]["password"] == "three blue owls"
+    assert db.kv_get("session:someone-else") is None, "other devices must sign in again"
+    before = cfg["dashboard"]["password"]
+    c.post("/setup/phone", data=base)
+    assert cfg["dashboard"]["password"] == before, "blank boxes keep the password"
+
+
+# ---- the sample packet opens before Setup is finished -----------------------------------------------
+
+def test_sample_packet_opens_during_setup(cfg):
+    from headstart import pipeline
+    ob.begin()
+    assert not ob.is_done(cfg)
+    job_id = pipeline.add_manual(cfg, ob.TRIAL_URL, "Example Co (trial)", "Analyst", "Remote - US", "A made-up posting.")
+    c = TestClient(make_app(cfg))
+    r = c.get(f"/job/{job_id}", follow_redirects=False)
+    assert r.status_code == 200 and "go back to setup" in r.text
+    assert c.get("/today", follow_redirects=False).status_code == 303, "other pages still wait for Setup"
+
+
+# ---- companies: industries, kinds of employer, local, more ---------------------------------------
+
+def test_industries_then_a_wider_company_search(cfg):
+    from headstart import prompts_more
+    eng = MockEngine(cfg, {
+        "discover": lambda p: ({"industries": [{"name": "Insurance", "why": "Claims and policy systems", "from_background": False},
+                                               {"name": "Higher education", "why": "Student systems", "from_background": True}]}
+                               if "industries that employ" in p else
+                               {"companies": [{"name": "Acme Mutual", "domain": "acme.example", "sector": "Insurance", "why": "Big claims team"}]})})
+    items = discovery.industries(cfg, eng)
+    names = [i["name"] for i in items]
+    assert "Insurance" in names and "Higher education" in names
+    db.kv_set("discover:prefs", {"industries": ["Insurance"], "kinds": ["startup", "public"], "local": True})
+    cfg["search"]["areas"] = [{"name": "Denver", "match": ["denver"]}]
+    db.insert("suggestions", {"kind": "company", "company": "Old Pick", "status": "dismissed", "created_at": ob.now_iso()})
+    assert discovery.from_ai(cfg, eng, count=40) == 1
+    prompt = eng.calls[-1][1]
+    assert "Suggest 40 real companies" in prompt and "Insurance" in prompt and "startups" in prompt
+    assert "Denver" in prompt and "Old Pick" in prompt, "local employers asked for; earlier suggestions not repeated"
+    assert prompts_more.discover_prompt([], [], ["Retail"], cfg).count("Sectors to cover") == 1, "no choice: background sectors"
+
+
+def test_companies_page_sends_the_choices(cfg, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(discovery, "from_ai", lambda c, e, choice=None, count=15: seen.update(choice=choice, count=count) or 0)
+    c = TestClient(make_app(cfg))
+    db.kv_set("discover:industries", [{"name": "Insurance", "why": "", "from_background": False}])
+    page = c.get("/setup/companies").text
+    assert "Insurance" in page and "Big tech" in page and "Find about 40 companies" in page
+    c.post("/setup/companies/suggest", data={"how": "ai", "industry": ["Insurance"], "own": "Aerospace, Sports", "kind": ["bigtech", "bogus"]})
+    for _ in range(50):
+        if seen:
+            break
+        time.sleep(0.05)
+    assert seen["count"] == 40 and seen["choice"] == {"industries": ["Insurance", "Aerospace", "Sports"], "kinds": ["bigtech"], "local": False}
+    seen.clear()
+    c.post("/setup/companies/suggest", data={"how": "more"})
+    for _ in range(50):
+        if seen:
+            break
+        time.sleep(0.05)
+    assert seen["choice"]["industries"] == ["Insurance", "Aerospace", "Sports"], "More like these repeats the last choice"
