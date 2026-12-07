@@ -190,3 +190,6 @@ finally {
         Get-HeadstartProcesses | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     }
 }
+# Reached only when every check passed (a failure throws). Say so explicitly: the runner otherwise takes the exit
+# code of the last program run, which is doctor's 1 for "nothing set up yet".
+exit 0
