@@ -151,7 +151,7 @@
       {% if g.pros %}<p class="sub"><b>Pros:</b> {{ g.pros|join("; ") }}</p>{% endif %}
       {% if g.cons %}<p class="sub"><b>Cons:</b> {{ g.cons|join("; ") }}</p>{% endif %}
       {% if g.interview_questions %}<details><summary class="sub">{{ g.interview_questions|length }} reported interview questions</summary><ul>{% for q in g.interview_questions %}<li>{{ q }}</li>{% endfor %}</ul></details>{% endif %}
-      <p class="sub">Pasted {{ g.pasted_at|clock }} ago{% if g.as_of %}, page dated {{ g.as_of }}{% endif %}. <form method="post" action="/company/{{ c.key|urlencode }}/glassdoor/clear" style="display:inline"><button class="link">Clear</button></form></p>
+      <p class="sub">Pasted {{ g.pasted_at|ago }}{% if g.as_of %}, page dated {{ g.as_of }}{% endif %}. <form method="post" action="/company/{{ c.key|urlencode }}/glassdoor/clear" style="display:inline"><button class="link">Clear</button></form></p>
     {% endif %}
     <form method="post" action="/company/{{ c.key|urlencode }}/glassdoor">
       <label>Paste a Glassdoor page{% if g %} to add more{% endif %}</label>

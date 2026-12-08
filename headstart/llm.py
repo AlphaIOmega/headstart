@@ -41,13 +41,14 @@ import subprocess
 import tempfile
 import threading
 import time
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 from . import db
 from . import schema as schema_mod
 from .config import Config
-from .util import batch_safe, is_batch_file, no_window, now, now_iso
+from .util import batch_safe, is_batch_file, iso_in, no_window, now, now_iso
 
 log = logging.getLogger(__name__)
 
@@ -111,7 +112,12 @@ class EngineError(Exception):
 
 
 class LimitReached(EngineError):
-    """The plan's usage limit, the provider's quota, or Headstart's own daily cap has been hit."""
+    """The plan's usage limit, the provider's quota, or Headstart's own daily cap has been hit. `resets_at` is set
+    for Headstart's own caps (the next local midnight); a provider's limit has no known reset and is retried later."""
+
+    def __init__(self, message: str = "", resets_at: str | None = None):
+        super().__init__(message)
+        self.resets_at = resets_at
 
 
 class EngineUnavailable(EngineError):
@@ -142,6 +148,49 @@ def price(cfg: Config, model: str) -> tuple[float, float] | None:
 def _midnight_iso() -> str:
     midnight = now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
     return midnight.astimezone(now().tzinfo).isoformat(timespec="seconds")
+
+
+def reset_at() -> str:
+    """When Headstart's own daily caps start again: the next local midnight, as a UTC time."""
+    nxt = now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+    return nxt.astimezone(now().tzinfo).isoformat(timespec="seconds")
+
+
+RESUME_RULE = "Queued work waits and starts again on its own at midnight, when the daily caps reset."
+
+_SECRETISH = re.compile(r"(sk-[A-Za-z0-9_-]{8,}|AIza[0-9A-Za-z_-]{20,}|(?i:bearer)\s+[A-Za-z0-9._-]{12,}|"
+                        r"(?i:(?:api[_-]?key|token|password|secret)[\"']?\s*[:=]\s*)[^\s,;\"']+)")
+
+
+def failure_class(exc: BaseException | None) -> str | None:
+    """A short, content-free name for why an attempt failed: what the call log and reports group by."""
+    if exc is None:
+        return None
+    if isinstance(exc, LimitReached):
+        return "limit"
+    if isinstance(exc, EngineUnavailable):
+        return "unavailable"
+    t = str(exc).lower()
+    for key, words in (("timeout", ("timed out", "timeout")), ("shape", ("did not fit", "not a json", "no structured", "no json")),
+                       ("cutoff", ("cut off",)), ("refused", ("declined", "refused")),
+                       ("network", ("could not reach", "connection"))):
+        if any(w in t for w in words):
+            return key
+    return "error"
+
+
+def scrub(text: str | None) -> str | None:
+    """Keys and tokens out of an error before it is stored or shown."""
+    return _SECRETISH.sub("[hidden]", text)[:300] if text else text
+
+
+class Usage(list):
+    """[tokens in, tokens out] as engines have always filled it, plus the transport attempts of one call."""
+
+    def __init__(self):
+        super().__init__([0, 0])
+        self.attempts: list[dict] = []
+        self.retries = 0              # extra requests an engine made inside one attempt (a feature it had to drop)
 
 
 def find_cli(cfg: Config, name: str, path: str | None = None, fallbacks: bool = True) -> str | None:
@@ -208,6 +257,7 @@ class Engine:
     """What every engine shares: tier → model, the daily caps, the call log, and the checked JSON round."""
     name = ""
     kind = "api"
+    max_output: int | None = None     # the most output tokens one request may produce, when the engine sets a bound
 
     def __init__(self, cfg: Config):
         self.cfg = cfg
@@ -238,30 +288,81 @@ class Engine:
     def spent_today(self) -> float:
         return float(db.scalar("SELECT SUM(cost_usd) FROM llm_calls WHERE ts>=?", (_midnight_iso(),)) or 0)
 
+    def spend_cap(self) -> float:
+        return float(self.cfg["ai"].get("daily_spend_limit_usd") or 0)
+
+    def limit_kind(self, model: str = "") -> str:
+        """'hard' when a spending cap can stop a call before it starts (the price and the most a request can
+        produce are both known), 'soft' when it can only stop the calls after the cap is passed, '' with no cap
+        (or when calls run on a subscription or this computer, which a dollar cap does not apply to)."""
+        if self.spend_cap() <= 0 or self.kind != "api":
+            return ""
+        return "hard" if (self.max_output and price(self.cfg, self.model_for(model or "sonnet"))) else "soft"
+
     def _guard(self) -> None:
         if self.calls_today() >= self.daily_limit:
-            raise LimitReached(f"Headstart's daily cap of {self.daily_limit} AI calls is used up")
-        cap = float(self.cfg["ai"].get("daily_spend_limit_usd") or 0)
+            raise LimitReached(f"Headstart's daily cap of {self.daily_limit} AI calls is used up. {RESUME_RULE}",
+                               resets_at=reset_at())
+        cap = self.spend_cap()
         if cap > 0 and self.kind == "api" and self.spent_today() >= cap:
-            raise LimitReached(f"Headstart's daily spending cap of ${cap:.2f} is used up")
+            raise LimitReached(f"Headstart's daily spending cap of ${cap:.2f} is used up. {RESUME_RULE}",
+                               resets_at=reset_at())
 
-    def _log(self, purpose, model, job_id, t0, exc, error, cost=None, tokens=(None, None)) -> None:
-        if cost is None and tokens[0] is not None and self.kind == "api":
+    def worst_case(self, prompt: str, model: str) -> float | None:
+        """The most one call could cost: two rounds (a repair is possible) of the prompt and the output bound.
+        Input is counted as one token per three characters, which over-counts English text."""
+        pr = price(self.cfg, model)
+        if not pr or not self.max_output:
+            return None
+        tokens_in = len(prompt) // 3 + len(SYSTEM_PROMPT) // 3 + 2500
+        return 2 * (tokens_in * pr[0] + self.max_output * pr[1]) / 1_000_000
+
+    def _reserve(self, purpose: str, prompt: str, model: str) -> tuple[int | None, float | None]:
+        cap = self.spend_cap()
+        if cap <= 0 or self.kind != "api":
+            return None, None
+        worst = self.worst_case(prompt, model)
+        if worst is None:
+            return None, None            # a soft limit: checked against what was spent, in _guard
+        hold = db.reserve(worst, cap, _midnight_iso(), iso_in(minutes=(self.timeout * 2 + 60) / 60), purpose)
+        if hold is None:
+            raise LimitReached(f"Headstart's daily spending cap of ${cap:.2f} would not cover this call "
+                               f"(up to ${worst:.2f}) with what is spent and held for calls in progress. {RESUME_RULE}",
+                               resets_at=reset_at())
+        return hold, worst
+
+    def _log(self, purpose, model, job_id, t0, exc, error, cost=None, tokens=(None, None),
+             usage: "Usage | None" = None, reserved: float | None = None) -> int:
+        priced = None
+        if self.kind == "api":
             pr = price(self.cfg, model)
-            if pr:
+            priced = int(bool(pr))
+            if cost is None and tokens[0] is not None and pr:
                 cost = (tokens[0] * pr[0] + (tokens[1] or 0) * pr[1]) / 1_000_000
-        db.insert("llm_calls", {"ts": now_iso(), "purpose": purpose, "model": model or self.name, "job_id": job_id,
-                                "ok": int(exc is None), "duration_ms": int((time.monotonic() - t0) * 1000),
-                                "cost_usd": cost, "error": error, "provider": self.name,
-                                "tokens_in": tokens[0], "tokens_out": tokens[1]})
+        attempts = (usage.attempts if usage is not None else []) or [
+            {"n": 1, "kind": "first", "ms": int((time.monotonic() - t0) * 1000), "in": tokens[0], "out": tokens[1],
+             "ok": int(exc is None), "failure": failure_class(exc)}]
+        cid = db.insert("llm_calls", {"ts": now_iso(), "purpose": purpose, "model": model or self.name, "job_id": job_id,
+                                      "ok": int(exc is None), "duration_ms": int((time.monotonic() - t0) * 1000),
+                                      "cost_usd": cost, "error": scrub(error), "provider": self.name,
+                                      "tokens_in": tokens[0], "tokens_out": tokens[1],
+                                      "attempts": len(attempts) + (usage.retries if usage is not None else 0),
+                                      "repairs": sum(1 for a in attempts if a["kind"] == "repair"),
+                                      "failure": failure_class(exc), "priced": priced, "reserved_usd": reserved})
+        for a in attempts:
+            db.insert("llm_attempts", {"call_id": cid, "ts": now_iso(), "n": a["n"], "kind": a["kind"],
+                                       "duration_ms": a["ms"], "tokens_in": a["in"] or None, "tokens_out": a["out"] or None,
+                                       "ok": a["ok"], "failure": a["failure"]})
+        return cid
 
     # -- the call --
     def call(self, purpose: str, prompt: str, schema: dict, model: str = "sonnet",
              job_id: int | None = None, effort: str | None = None) -> Any:
         real = self.model_for(model)
         self._guard()
+        hold, worst = self._reserve(purpose, prompt, real)
         t0 = time.monotonic()
-        tokens = [0, 0]
+        tokens = Usage()
         result, exc, error = None, None, None
         try:
             result = self._checked(prompt, schema, real, effort, tokens)
@@ -270,23 +371,49 @@ class Engine:
         except Exception as e:                 # a bug or an unexpected reply shape: retryable, and logged
             log.exception("%s call failed unexpectedly", self.name)
             exc, error = EngineError(f"{type(e).__name__}: {e}"[:200]), f"{type(e).__name__}: {e}"[:300]
-        self._log(purpose, real, job_id, t0, exc, error,
-                  tokens=(tokens[0] or None, tokens[1] or None) if any(tokens) else (None, None))
+        try:
+            self._log(purpose, real, job_id, t0, exc, error,
+                      tokens=(tokens[0] or None, tokens[1] or None) if any(tokens) else (None, None),
+                      usage=tokens, reserved=worst)
+        finally:
+            db.release(hold)
         if exc:
             raise exc
         return result
 
+    def _attempt(self, kind: str, prompt: str, schema: dict, model: str, effort: str | None, tokens: list) -> str:
+        """One request to the provider, recorded as a transport attempt."""
+        before, t = (tokens[0], tokens[1]), time.monotonic()
+        rec = {"n": len(getattr(tokens, "attempts", [])) + 1, "kind": kind}
+        try:
+            text = self._complete(prompt, schema, model, effort, tokens)
+        except BaseException as e:
+            rec.update(ms=int((time.monotonic() - t) * 1000), ok=0, failure=failure_class(e),
+                       **{"in": tokens[0] - before[0], "out": tokens[1] - before[1]})
+            if isinstance(tokens, Usage):
+                tokens.attempts.append(rec)
+            raise
+        rec.update(ms=int((time.monotonic() - t) * 1000), ok=1, failure=None,
+                   **{"in": tokens[0] - before[0], "out": tokens[1] - before[1]})
+        if isinstance(tokens, Usage):
+            tokens.attempts.append(rec)
+        return text
+
     def _checked(self, prompt: str, schema: dict, model: str, effort: str | None, tokens: list) -> dict:
         """Ask, parse, check against the schema; one repair round if the answer does not fit."""
-        text = self._complete(prompt, schema, model, effort, tokens)
+        text = self._attempt("first", prompt, schema, model, effort, tokens)
         obj, why = _fit(text, schema)
         if why:
+            if isinstance(tokens, Usage) and tokens.attempts:
+                tokens.attempts[-1].update(ok=0, failure="shape")
             repair = (prompt + "\n\nYour previous answer was rejected by a validator for these reasons:\n- "
                       + "\n- ".join(why) + "\n\nYour previous answer was:\n" + str(text)[:6000]
                       + "\n\nAnswer again, correcting exactly those problems.")
-            text = self._complete(repair, schema, model, effort, tokens)
+            text = self._attempt("repair", repair, schema, model, effort, tokens)
             obj, why = _fit(text, schema)
             if why:
+                if isinstance(tokens, Usage) and tokens.attempts:
+                    tokens.attempts[-1].update(ok=0, failure="shape")
                 raise EngineError("the model's answer did not fit the expected shape: " + "; ".join(why[:3]))
         return obj
 
@@ -371,10 +498,14 @@ class ClaudeCodeEngine(Engine):
         if not binary:
             raise EngineUnavailable("Claude Code CLI not found. Install it, or set ai.claude_bin.")
         if self.calls_today() >= self.daily_limit:
-            raise LimitReached(f"Headstart's daily cap of {self.daily_limit} AI calls is used up")
+            raise LimitReached(f"Headstart's daily cap of {self.daily_limit} AI calls is used up. {RESUME_RULE}",
+                               resets_at=reset_at())
         model = self.model_for(model) or model
 
         flags = _flags(binary)
+        if flags and "--output-format" not in flags:
+            raise EngineUnavailable("This Claude Code is too old to answer in JSON (it has no --output-format). "
+                                    "Update it, or choose another connection in Setup → AI connection.")
         # An npm-installed claude is a .cmd file that cmd.exe runs: long texts with quotes cannot travel as
         # arguments, so the system prompt and the schema go into stdin with the prompt instead.
         batch = is_batch_file(binary)
@@ -520,6 +651,7 @@ _FALLBACK_BETA = "server-side-fallback-2026-07-01"
 class AnthropicEngine(Engine):
     name = "anthropic"
     kind = "api"
+    max_output = 16000
 
     def __init__(self, cfg: Config):
         super().__init__(cfg)
@@ -561,7 +693,7 @@ class AnthropicEngine(Engine):
                         and not (f == "format" and strict is None)
                         and not (f == "effort" and not effort)]
             text = prompt if "format" in features else prompt + JSON_ONLY + json.dumps(schema)
-            kw: dict = {"model": model, "max_tokens": 16000, "system": SYSTEM_PROMPT,
+            kw: dict = {"model": model, "max_tokens": self.max_output, "system": SYSTEM_PROMPT,
                         "messages": [{"role": "user", "content": text}]}
             oc: dict = {}
             if "format" in features:
@@ -581,6 +713,8 @@ class AnthropicEngine(Engine):
                     raise LimitReached(f"Claude API: {msg[:200]}")
                 if features:
                     dropped.append(features[0])
+                    if isinstance(tokens, Usage):
+                        tokens.retries += 1
                     continue
                 raise EngineError(f"Claude API refused the request: {msg[:200]}")
             except (anthropic.AuthenticationError, anthropic.PermissionDeniedError) as e:

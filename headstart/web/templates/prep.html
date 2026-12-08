@@ -48,7 +48,7 @@
 <section class="pane" data-pane="sheet">
 {% if working %}<div class="card"><p>Drafting… this page refreshes on its own.</p><meta http-equiv="refresh" content="15"></div>{% endif %}
 {% if prep %}{% set p = prep.payload %}
-<p class="sub">Drafted {{ prep.created_at|clock }} ago. <form method="post" action="/job/{{ job.id }}/prep/build" style="display:inline"><button class="link">Draft it again</button></form></p>
+<p class="sub">Drafted {{ prep.created_at|ago }}. <form method="post" action="/job/{{ job.id }}/prep/build" style="display:inline"><button class="link">Draft it again</button></form></p>
 <div class="cols">
 <aside>
   <div class="card"><h3 style="margin-top:0">The company and the role</h3><ul class="plain">{% for x in p.company_brief %}<li>{{ x }}</li>{% endfor %}</ul></div>

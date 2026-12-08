@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}Applications · {{ app_name() }}{% endblock %}
+{% block main_class %}wide{% endblock %}
+{% block content %}
+<div class="phead"><div class="ptext"><h1>Applications</h1><p class="sub">Everything you confirmed you submitted, with replies, interviews, follow-ups and outcomes.</p></div>
+  <div class="pact"><a class="btn small ghost" href="/pipeline">Every stage (Pipeline)</a><a class="btn small ghost" href="/jobs?view=archived">Archived roles</a></div></div>
+<form class="jobsbar" method="get" action="/applications" role="search" aria-label="Search applications">
+  {% if show %}<input type="hidden" name="show" value="{{ show }}">{% endif %}
+  <label class="sr-only" for="app-q">Search title or company</label>
+  <input id="app-q" type="search" name="q" value="{{ q }}" placeholder="Search title or company"><button class="btn small ghost">Search</button>
+</form>
+<nav class="seg" aria-label="Application views">
+  {% for k, label in views.items() %}<a class="segl {{ 'on' if show == k }}" href="/applications{{ '?show=' ~ k if k }}{{ ('&' if k else '?') ~ 'q=' ~ q|urlencode if q }}" {% if show == k %}aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+</nav>
+<div class="board" id="apps-list" data-list="{{ here }}">
+{% for j in rows %}{{ m.row(j, j.row_state, j.row_class, "/job/" ~ j.id ~ "?from=" ~ (here|urlencode) ~ "#track") }}
+{% else %}<div class="empty">{% if q or show %}No application matches. <a href="/applications">Show all</a>{% elif total == 0 %}No applications yet. When you submit one, press <b>Confirm submitted</b> in its apply kit and it appears here. Applied somewhere yourself? Open the role and choose <b>I applied on my own</b>, or <a href="/sources#add">add the role</a> first. <a href="/jobs">See all jobs</a>{% endif %}</div>{% endfor %}
+</div>
+{% endblock %}

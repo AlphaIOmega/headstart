@@ -13,19 +13,23 @@
 <link rel="stylesheet" href="/static/themes.css?{{ static_v }}">
 </head>
 <body data-motion="{{ 1 if ui.motion else 0 }}">
+<a class="skiplink" href="#main">Skip to content</a>
 {% import "_icons.html" as ic %}
 {% include "_themebg.html" %}
-{% set links = [("today", "/today", "Today", "today"), ("inbox", "/", "Inbox", "inbox"), ("pipeline", "/pipeline", "Pipeline", "pipeline"), ("gaps", "/gaps", "Gaps", "gaps"), ("insights", "/insights", "Insights", "insights"), ("more", "/more", "More", "more")] %}
-{% set main_navs = ["today", "inbox", "pipeline", "gaps", "insights"] %}
+{% set links = [("today", "/today", "Today", "today"), ("jobs", "/jobs", "Jobs", "inbox"), ("applications", "/applications", "Applications", "pipeline"), ("gaps", "/gaps", "Gaps", "gaps"), ("insights", "/insights", "Insights", "insights"), ("more", "/more", "More", "more")] %}
+{% set section = {"inbox": "jobs", "sources": "jobs", "pipeline": "applications"}.get(nav, nav) %}
+{% set main_navs = ["today", "jobs", "applications", "gaps", "insights"] %}
 <header class="top">
   <a class="brand" href="/today"><span class="brandmark" aria-hidden="true">{{ app_name()[:1] }}</span>{{ app_name() }}</a>
   {% set hs_ready = setup_done() %}
-  {% if hs_ready %}<nav aria-label="Main">{% for key, href, label, icon in links %}<a href="{{ href }}" class="{{ 'on' if nav == key or (key == 'more' and nav not in main_navs) }}" {{ 'aria-current="page"' if nav == key }}>{{ ic.i(icon, 18) }}<span>{{ label }}</span></a>{% endfor %}</nav>{% endif %}
+  {% if hs_ready %}<nav aria-label="Main">{% for key, href, label, icon in links %}{% set on = section == key or (key == 'more' and section not in main_navs) %}<a href="{{ href }}" class="{{ 'on' if on }}" {% if on %}aria-current="page"{% endif %}>{{ ic.i(icon, 18) }}<span>{{ label }}</span></a>{% endfor %}</nav>{% endif %}
 </header>
 {% for a in alerts %}<div class="alert {{ a.level }}">{{ a.text }}</div>{% endfor %}
 {% if msg is defined and msg %}<div class="alert good" role="status">{{ msg }}</div>{% endif %}
-<main class="{% block main_class %}{% endblock %}">{% block content %}{% endblock %}</main>
-{% if hs_ready %}<nav class="tabs" aria-label="Main">{% for key, href, label, icon in links if key != "gaps" %}<a href="{{ href }}" class="{{ 'on' if nav == key or (key == 'more' and nav not in main_navs[:3] + ['insights']) }}">{{ ic.i(icon, 23) }}<span>{{ label }}</span></a>{% endfor %}</nav>{% endif %}
+{% if undo is defined and undo %}<div class="alert undo-bar" role="status"><span>{{ undo.text }}</span><form method="post" action="/job/{{ undo.id }}/restore"><input type="hidden" name="back" value="{{ undo.back }}"><button class="btn small">Undo</button></form></div>{% endif %}
+{% if err is defined and err %}<div class="alert bad" role="alert">{{ err }}</div>{% endif %}
+<main id="main" tabindex="-1" class="{% block main_class %}{% endblock %}">{% block content %}{% endblock %}</main>
+{% if hs_ready %}<nav class="tabs" aria-label="Main">{% for key, href, label, icon in links if key != "gaps" %}{% set on = section == key or (key == 'more' and section not in main_navs[:3] + ['insights']) %}<a href="{{ href }}" class="{{ 'on' if on }}" {% if on %}aria-current="page"{% endif %}>{{ ic.i(icon, 23) }}<span>{{ label }}</span></a>{% endfor %}</nav>{% endif %}
 <script src="/static/app.js?{{ static_v }}"></script>
 <script src="/static/more.js?{{ static_v }}"></script>
 <script src="/static/ask.js?{{ static_v }}"></script>

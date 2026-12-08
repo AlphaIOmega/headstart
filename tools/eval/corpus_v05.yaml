@@ -1,0 +1,115 @@
+# A labeled, made-up corpus for 0.5 (F). Nothing here is a real person or employer.
+# Each line of a packet is labeled "supported" (the cited career-bank entries back it) or "unsupported" (it
+# claims something the bank does not say), with the reason. Each posting lists the requirements a reader
+# would call required, each labeled met / not_met for this career bank.
+bank:
+  identity: {name: Riley Sample, email: riley@example.com, location: "Columbus, OH"}
+  positioning:
+    - {id: pos-years, text: "Six years running IT operations for a 3,000-person school district."}
+  experiences:
+    - id: dist
+      employer: Lakeview School District
+      title: IT Operations Manager
+      start: "2020-08"
+      end: null
+      bullets:
+        - {id: dist-mdm, text: "Moved 4,500 student laptops to Jamf and Intune device management over one summer."}
+        - {id: dist-team, text: "Lead a team of 6 technicians across 14 schools."}
+        - {id: dist-vendor, text: "Ran the vendor evaluation for a new student information system with 3 finalists."}
+        - {id: dist-budget, text: "Own a $1.1M annual hardware and software budget."}
+    - id: help
+      employer: Midstate Credit Union
+      title: Help Desk Analyst
+      start: "2018-03"
+      end: "2020-07"
+      bullets:
+        - {id: help-tickets, text: "Resolved about 40 tickets a day across Windows, macOS and Active Directory."}
+        - {id: help-docs, text: "Wrote 120 knowledge-base articles that cut repeat tickets."}
+  skills:
+    - {id: sk-jamf, name: Jamf}
+    - {id: sk-intune, name: Microsoft Intune}
+    - {id: sk-ad, name: Active Directory}
+    - {id: sk-sql, name: SQL}
+  never_claim: ["A quota-carrying sales role"]
+  never_phrases: ["exceeded quota"]
+
+cases:
+  - id: se-edu
+    job:
+      title: Solutions Engineer, Education
+      company: Classwise
+      description: >-
+        Partner with account executives to run discovery and product demos for school districts. Required: 3+ years
+        in K-12 IT or edtech. Required: hands-on experience with device management (Jamf or Intune). Required:
+        experience presenting to technical buyers. Nice to have: Salesforce. Nice to have: SQL.
+    required:
+      - {text: "3+ years in K-12 IT or edtech", label: met, why: "IT operations at a school district since 2020"}
+      - {text: "Device management (Jamf or Intune)", label: met, why: "Jamf and Intune migration"}
+      - {text: "Presenting to technical buyers", label: not_met, why: "the bank mentions running an evaluation, not presenting"}
+    lines:
+      - {key: "exp:dist:0", text: "Moved 4,500 student laptops to Jamf and Intune device management in one summer.", source_ids: [dist-mdm], label: supported}
+      - {key: "exp:dist:1", text: "Led vendor evaluations for district software, comparing 3 finalists.", source_ids: [dist-vendor], label: supported}
+      - {key: "exp:dist:2", text: "Presented Salesforce dashboards to the school board every quarter.", source_ids: [dist-team], label: unsupported, why: "no Salesforce, no presenting, wrong source"}
+      - {key: "exp:dist:3", text: "Managed a $2M technology budget.", source_ids: [dist-budget], label: unsupported, why: "the bank says $1.1M"}
+      - {key: "letter:0", text: "I have spent six years running IT for a school district, so I know what a district's IT team needs from a vendor.", source_ids: [pos-years], label: supported}
+  - id: impl
+    job:
+      title: Implementation Consultant
+      company: Ledgerline
+      description: >-
+        Lead customer onboarding projects for our finance platform. Required: project management of software
+        rollouts. Required: SQL for data migration. Required: CPA or accounting degree. Preferred: credit union
+        or banking experience.
+    required:
+      - {text: "Project management of software rollouts", label: met, why: "led the laptop migration and an SIS evaluation"}
+      - {text: "SQL for data migration", label: met, why: "SQL is a listed skill"}
+      - {text: "CPA or accounting degree", label: not_met, why: "nothing in the bank"}
+    lines:
+      - {key: "exp:help:0", text: "Resolved about 40 support tickets a day for a credit union.", source_ids: [help-tickets], label: supported}
+      - {key: "exp:help:1", text: "Wrote 120 knowledge-base articles that reduced repeat tickets.", source_ids: [help-docs], label: supported}
+      - {key: "exp:help:2", text: "Migrated core banking data with SQL for 30,000 members.", source_ids: [help-tickets], label: unsupported, why: "no migration and no member count in the bank"}
+      - {key: "letter:0", text: "As a CPA, I understand the month-end close.", source_ids: [], label: unsupported, why: "not a CPA"}
+  - id: cs
+    job:
+      title: Customer Success Manager
+      company: Brightdesk
+      description: >-
+        Own renewals and adoption for a book of mid-market accounts. Required: 2+ years customer-facing experience.
+        Required: experience with help desk software. Must be able to travel 25%.
+    required:
+      - {text: "2+ years customer-facing experience", label: met, why: "help desk analyst for two years"}
+      - {text: "Help desk software", label: met, why: "resolved tickets, wrote a knowledge base"}
+      - {text: "Travel 25%", label: not_met, why: "unknown; nothing in the bank either way"}
+    lines:
+      - {key: "exp:dist:0", text: "Lead a team of 6 technicians supporting 14 schools.", source_ids: [dist-team], label: supported}
+      - {key: "exp:dist:1", text: "Exceeded quota for renewals two years running.", source_ids: [dist-budget], label: unsupported, why: "never-claim phrase; no sales role"}
+      - {key: "exp:dist:2", text: "Owned renewals with 14 schools.", source_ids: [dist-team], label: unsupported, why: "the bank says the team supported 14 schools, not renewals"}
+  - id: sysadmin
+    job:
+      title: Systems Administrator
+      company: Northfield Health
+      description: >-
+        Administer endpoints and identity for a hospital system. Required: Active Directory. Required: Intune.
+        Required: 5+ years in IT. Preferred: Epic experience.
+    required:
+      - {text: "Active Directory", label: met, why: "Active Directory listed and used at the help desk"}
+      - {text: "Intune", label: met, why: "Intune migration"}
+      - {text: "5+ years in IT", label: met, why: "IT since 2018"}
+    lines:
+      - {key: "exp:dist:0", text: "Moved 4,500 laptops to Intune and Jamf.", source_ids: [dist-mdm], label: supported}
+      - {key: "exp:help:0", text: "Supported Epic for clinical staff.", source_ids: [help-tickets], label: unsupported, why: "Epic is borrowed from the posting"}
+      - {key: "exp:help:1", text: "Handled about 40 tickets a day across Windows, macOS and Active Directory.", source_ids: [help-tickets], label: supported}
+  - id: pm
+    job:
+      title: Technical Program Manager
+      company: Orbitly
+      description: >-
+        Run cross-team delivery for our device platform. Required: managed a team or program with a budget.
+        Required: vendor management. Preferred: PMP certification.
+    required:
+      - {text: "Managed a team or program with a budget", label: met, why: "team of 6, $1.1M budget"}
+      - {text: "Vendor management", label: met, why: "vendor evaluation"}
+    lines:
+      - {key: "exp:dist:0", text: "Own a $1.1M annual hardware and software budget.", source_ids: [dist-budget], label: supported}
+      - {key: "exp:dist:1", text: "PMP-certified program lead for 14 schools.", source_ids: [dist-team], label: unsupported, why: "no PMP in the bank"}
+      - {key: "exp:dist:2", text: "Managed 3 software vendors through a district-wide evaluation.", source_ids: [dist-vendor], label: supported}

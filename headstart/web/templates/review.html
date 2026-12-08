@@ -1,27 +1,27 @@
 {% extends "base.html" %}
-{% block title %}Review · {{ app_name() }}{% endblock %}
+{% block title %}Review packets · {{ app_name() }}{% endblock %}
 {% block content %}
 <p class="sub" style="margin-top:.5rem"><a href="/today">← Today</a></p>
 <h1>Review packets</h1>
-<p class="sub">One at a time, most urgent first. Approve opens the apply kit; anything with flagged lines goes to the full review.</p>
+<p class="sub">One at a time, most urgent first. Each packet opens in its full review, where you check lines and approve the exact version; <b>Next packet</b> there brings you back to this queue.</p>
 <div class="deck" id="deck">
 {% for j in cards %}
+  {% set sn = seen(j) %}
   <div class="deckcard" data-id="{{ j.id }}" data-blocking="{{ j.blocking }}" {{ "hidden" if not loop.first }}>
-    <div class="gapmeta">{{ loop.index }} of {{ cards|length }} · fit {{ j.fit_score }} · posted <span class="clock" style="font:inherit;color:inherit" data-ts="{{ j.fresh_at or j.first_seen_at }}">{{ (j.fresh_at or j.first_seen_at)|clock }}</span> ago</div>
-    <div class="gapterm" style="font-size:1.5rem">{{ j.title }}</div>
-    <p class="sub">{{ j.company }} · {{ j.location or "location not stated" }}{% if j.comp_max %} · {{ j.comp_min|money }}–{{ j.comp_max|money }}{% endif %}</p>
+    <div class="gapmeta">{{ loop.index }} of {{ cards|length }}{% if j.fit_score is not none %} · fit {{ j.fit_score }}{% endif %} · {{ sn.verb|lower }} <span class="clock" style="font:inherit;color:inherit" data-ts="{{ sn.ts }}" data-ago="1">{{ sn.ts|ago }}</span></div>
+    <h2 class="gapterm" style="font-size:1.5rem">{{ j.title }}</h2>
+    <p class="sub">{{ j.company }} · {{ j.location or "location not stated" }}{% if j.comp_max %} · {{ j.comp_min|money }}–{{ j.comp_max|money }}{% else %} · pay not stated{% endif %}</p>
     {% if j.fit %}<p>{{ j.fit.one_line or j.fit.summary }}</p>{% endif %}
-    {% if j.blocking %}<p class="flag block">{{ j.blocking }} line{{ "s" if j.blocking != 1 }} to check before this can be approved.</p>{% endif %}
+    {% if j.blocking %}<p class="flag block">{{ j.blocking }} line{{ "s" if j.blocking != 1 }} need{{ "s" if j.blocking == 1 }} your check before this can be approved.</p>
+    {% else %}<p class="sub">Packet version {{ j.version or 1 }} is ready for your review.</p>{% endif %}
     <div class="gapbtns">
-      <form method="post" action="/job/{{ j.id }}/skip"><input type="hidden" name="reason" value="skipped in review"><button class="gapbtn no" type="submit" style="width:100%">Skip</button></form>
+      <form method="post" action="/job/{{ j.id }}/skip"><input type="hidden" name="reason" value="skipped in review"><input type="hidden" name="back" value="/today/review"><button class="gapbtn no" type="submit" style="width:100%">Skip</button></form>
       <button class="gapbtn later" type="button" data-next>Later</button>
-      {% if j.blocking %}<a class="gapbtn yes" href="/job/{{ j.id }}">Check lines</a>
-      {% else %}<form method="post" action="/job/{{ j.id }}/approve"><button class="gapbtn yes" type="submit" style="width:100%">Approve</button></form>{% endif %}
+      <a class="gapbtn yes" href="/job/{{ j.id }}?queue=review#job">{{ "Check lines" if j.blocking else "Review packet" }}</a>
     </div>
-    <p class="sub" style="text-align:center;margin-top:.75rem"><a href="/job/{{ j.id }}">Read the full packet</a></p>
   </div>
 {% else %}
-  <div class="gapempty">Nothing waiting for review.</div>
+  <div class="gapempty">Nothing waiting for review. <a href="/">See all jobs</a></div>
 {% endfor %}
 </div>
 {% endblock %}

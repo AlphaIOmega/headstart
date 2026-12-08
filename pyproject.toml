@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "headstart"
-version = "0.4.0"
+version = "0.5.0"
 description = "Personal job-search agent: watch job boards, notify within minutes, draft a truthful packet, prefill the form."
 requires-python = ">=3.11"
 license = "MIT"

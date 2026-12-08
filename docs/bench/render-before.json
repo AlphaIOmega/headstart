@@ -1,0 +1,32 @@
+  "environment": {
+    "python": "3.12.16",
+    "machine": "arm64",
+    "system": "macOS-27.2.1-arm64-arm-64bit",
+    "headstart": "0.4.0",
+    "playwright": "1.65.3"
+  },
+  "dataset": "one sample packet (test career bank, mock drafting); 'overflow' forces every font size",
+  "runs": 6,
+  "fits": {
+    "pdf": true,
+    "pages": 1,
+    "font_size": 10.5,
+    "render_ms": {
+      "cold": 280.5,
+      "warm_p50": 277.6,
+      "warm_p90": 278.9
+    },
+    "browser_launches_per_render": 1
+  },
+  "overflow": {
+    "pdf": true,
+    "pages": 2,
+    "font_size": 9.5,
+    "render_ms": {
+      "cold": 790.5,
+      "warm_p50": 784.3,
+      "warm_p90": 789.3
+    },
+    "browser_launches_per_render": 3
+  }
+}

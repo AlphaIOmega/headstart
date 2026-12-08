@@ -37,7 +37,7 @@
 {% endif %}
 <details class="card" {{ "open" if not offers }}>
   <summary><b>Add an offer</b></summary>
-  {% set o = {} %}{% include "_offerform.html" %}
+  {% set o = pre or {} %}{% include "_offerform.html" %}
 </details>
 </section>
 </div>

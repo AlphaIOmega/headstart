@@ -2,28 +2,34 @@
 {% import "_macros.html" as m %}
 {% block title %}Apply · {{ job.title }} · {{ job.company }}{% endblock %}
 {% block content %}
-<div data-job="{{ job.id }}" data-working="0" data-state="{{ job.status }}|{{ job.stage or 'null' }}|{{ packet.version if packet else 0 }}|{{ answers|length }}"></div>
+<div data-job="{{ job.id }}" data-working="{{ 1 if working else 0 }}" data-state="{{ job.status }}|{{ job.stage or 'null' }}|{{ packet.version if packet else 0 }}|{{ answers|length }}|{{ prefill_mark(job.id) }}"></div>
 <p class="sub" style="margin-top:.5rem"><a href="/job/{{ job.id }}">← {{ job.title }} · {{ job.company }}</a></p>
 <h1>Apply kit</h1>
-<p class="sub">Everything the form will ask for. Headstart fills what it can and stops; you review and press Submit.</p>
+<p class="sub">{% if packet %}{% if approved %}Version {{ packet.version }}, approved {{ appr.approved_at|ago }} (revision {{ short_rev(appr.revision) }}){% else %}Version {{ packet.version }}, not approved{% endif %} · {{ job.company }}{% if destination %} · goes to <span class="dim">{{ destination|replace("https://", "")|truncate(60) }}</span>{% endif %}{% else %}No packet yet{% endif %}</p>
+<p class="sub">Everything the form will ask for, grouped by where it goes. You submit the application yourself.</p>
 
 {% if gate %}<div class="alert bad">Not ready to fill: {{ gate|join("; ") }}. <a href="/job/{{ job.id }}">Settle that on the packet first.</a></div>
-{% elif packet and not approved %}<div class="alert">Approve the packet before prefilling. <a href="/job/{{ job.id }}">Back to the packet.</a></div>{% endif %}
+{% elif packet and not approved %}<div class="alert">{{ appr.message or "Approve version " ~ packet.version ~ " before prefilling." }} <a href="/job/{{ job.id }}?v={{ packet.version }}">Review version {{ packet.version }}</a>. The files and answers below still work for applying by hand.</div>{% endif %}
+
+<div id="prefill-status" role="status" aria-live="polite">
+{% if suggested and job.status != "applied" %}<div class="alert good">The site appears to show a confirmation. Headstart records a submission only when you confirm it: <a href="#submit">Confirm submitted</a>.</div>{% endif %}
+{% if run_text %}<div class="alert {{ run_tone }}">{{ run_text }}</div>{% endif %}
+</div>
 
 <div class="actions">
-  {% if job.apply_url or job.url %}<a class="btn" href="{{ job.apply_url or job.url }}" target="_blank" rel="noopener">Open the application</a>{% endif %}
-  <button id="prefill" class="btn ghost" type="button" {{ "disabled" if gate or not approved or filler_busy or not packet }}>Prefill on the Headstart computer</button>
+  {% if job.apply_url or job.url %}<a class="btn" href="{{ job.apply_url or job.url }}" target="_blank" rel="noopener">Open employer application</a>{% endif %}
+  {% if job.status != "applied" %}<a class="btn ghost" href="#submit">Confirm submitted</a>{% endif %}
 </div>
-<p class="sub" id="prefill-note">{% if filler_busy %}A prefill window is already open on the Headstart computer.{% else %}Prefill opens a browser window on the Headstart computer, so use it when you are at that screen. It never submits, signs in, solves a CAPTCHA or answers demographic questions.{% endif %}</p>
 
 {% if packet %}
-<h2>Files</h2>
+<h2>Files <small>· {% if approved %}approved version {{ packet.version }}{% else %}draft, version {{ packet.version }} is not approved{% endif %}</small></h2>
 <div class="actions">
-  <a class="btn small ghost" href="/job/{{ job.id }}/file/resume_pdf">Resume PDF</a>
-  <a class="btn small ghost" href="/job/{{ job.id }}/file/resume_docx">Resume DOCX</a>
-  <a class="btn small ghost" href="/job/{{ job.id }}/file/letter_pdf">Letter PDF</a>
-  <a class="btn small ghost" href="/job/{{ job.id }}/file/letter_docx">Letter DOCX</a>
+  <a class="btn small ghost" href="/job/{{ job.id }}/file/resume_pdf?v={{ packet.version }}">{% if not approved %}Draft r{% else %}R{% endif %}esume PDF</a>
+  <a class="btn small ghost" href="/job/{{ job.id }}/file/resume_docx?v={{ packet.version }}">{% if not approved %}Draft r{% else %}R{% endif %}esume DOCX</a>
+  <a class="btn small ghost" href="/job/{{ job.id }}/file/letter_pdf?v={{ packet.version }}">{% if not approved %}Draft l{% else %}L{% endif %}etter PDF</a>
+  <a class="btn small ghost" href="/job/{{ job.id }}/file/letter_docx?v={{ packet.version }}">{% if not approved %}Draft l{% else %}L{% endif %}etter DOCX</a>
 </div>
+<p class="sub">{% if approved %}These are the files of the version you approved (revision {{ short_rev(appr.revision) }}); they download with their plain names.{% else %}Draft files download with DRAFT in the name so they are not sent by mistake. Approve version {{ packet.version }} for the plain files.{% endif %}{% if packet.files and not packet.files.resume_pdf %} The PDF is built when you download it; if that fails, the DOCX works everywhere.{% endif %}</p>
 {% endif %}
 
 <h2>Your details</h2>
@@ -65,13 +71,62 @@
   <div class="actions"><button class="btn small ghost" type="button" data-copy="lettertext">Copy letter</button></div></div>
 {% endif %}
 
-<div class="sticky-actions">
-  {% if job.status != "applied" %}
-  <form method="post" action="/job/{{ job.id }}/submitted" data-confirm="Mark this application as submitted?">
-    <button class="btn" type="submit">I submitted it</button>
-  </form>
+{% if packet and no_browser %}
+<h2 id="prefill-box">Browser prefill <small>· optional</small></h2>
+<div class="alert warn" role="status"><b>Use the manual kit for this form.</b> There is no browser Headstart can drive on this computer, so prefill is off. Everything you need is above: the files, your contact details and your answers.
+  {% if job.apply_url or job.url %}<div class="actions"><a class="btn small" href="{{ job.apply_url or job.url }}" target="_blank" rel="noopener">Open the employer's application</a></div>{% endif %}</div>
+{% elif packet %}
+<h2 id="prefill-box">Browser prefill <small>· optional</small></h2>
+<details class="card" {% if run_text or not (job.apply_url or job.url) %}open{% endif %}>
+  <summary>What prefill would send{% if preview and preview.host %} to {{ preview.host }}{% endif %}</summary>
+  {% if preview %}
+  <p class="sub">A browser window opens on the Headstart computer at {% if preview.host %}<strong>{{ preview.host }}</strong>{% else %}the application page{% endif %}{% if site %} (a {{ site }} form){% endif %}. It shows its plan and types nothing until you press <strong>Fill these fields</strong> there. It stops on any other site.</p>
+  <h3>It can fill</h3>
+  {% for k, v in preview.contact %}{{ m.kv(k, v) }}{% endfor %}
+  {% if site %}
+  <label class="check"><input type="checkbox" id="pf-answers" value="1" checked> Also fill my standard answers and the approved answers to this form's questions</label>
+  <div id="pf-answer-list">
+  {% for k, v in preview.standard %}{{ m.kv(k, v) }}{% endfor %}
+  {% for k, v in preview.custom %}{{ m.kv(k, v) }}{% endfor %}
+  </div>
   {% else %}
-  <span class="sub">Marked as submitted {{ job.applied_at|clock }} ago.</span>
+  <p class="sub">On sites Headstart does not know, it fills contact details only. Copy your standard answers from above.</p>
   {% endif %}
-</div>
+  <h3>Files</h3>
+  {% if preview.files %}
+  <label class="check"><input type="checkbox" id="pf-files" value="1"> Attach {{ preview.files|join(" and ") }} (version {{ packet.version }}) to the form</label>
+  <p class="sub">Unticked, you attach the files yourself.</p>
+  {% else %}<p class="sub">No files are built yet, so prefill attaches nothing. Download them above and attach them yourself.</p>{% endif %}
+  <h3>It leaves for you</h3>
+  <p class="sub">Sign-in and passwords, CAPTCHAs, demographic questions, consent boxes and legal statements, government ID and background questions, choices Headstart only suggests, anything it cannot match, and Submit.</p>
+  {% endif %}
+  <div class="actions">
+    <button id="prefill" class="btn ghost" type="button" data-packet="{{ packet.id }}" data-revision="{{ appr.revision if approved else '' }}" {{ "disabled" if gate or not approved or filler_busy }}>Prefill on the Headstart computer</button>
+  </div>
+  <p class="sub" id="prefill-note">{% if filler_busy %}A prefill window is already open on the Headstart computer.{% elif not approved %}Prefill needs your approval of version {{ packet.version }}. The manual kit above works without it.{% else %}Use it when you are at the Headstart computer's screen. If it stops or fills only part, this kit still has everything.{% endif %}</p>
+</details>
+{% endif %}
+
+<h2 id="submit">After you submit</h2>
+{% if job.status != "applied" %}
+<form method="post" action="/job/{{ job.id }}/submitted" class="card" data-confirm="Record that you submitted this application?">
+  <p class="sub" style="margin-top:0">Headstart records a submission only when you confirm it here. Opening the application, prefilling it, or a thank-you page does not count.</p>
+  {% if free_answers %}
+  <fieldset class="plain"><legend>Answers you used <small>(saved to your answer library for next time)</small></legend>
+  {% for qid, a in free_answers %}<label class="check"><input type="checkbox" name="used" value="{{ qid }}"> {{ a.label }}</label>{% endfor %}
+  </fieldset>
+  {% endif %}
+  <button class="btn" type="submit">Confirm submitted</button>
+</form>
+{% else %}
+<p class="sub">You confirmed you submitted this {{ job.applied_at|ago }}.{% if saved_n is not none %} {{ saved_n }} answer{{ "s" if saved_n != 1 }} recorded as used.{% endif %}</p>
+{% if free_answers %}
+<form method="post" action="/job/{{ job.id }}/answers/used" class="card">
+  <fieldset class="plain"><legend>Record answers you used <small>(saved to your answer library)</small></legend>
+  {% for qid, a in free_answers %}<label class="check"><input type="checkbox" name="used" value="{{ qid }}"> {{ a.label }}</label>{% endfor %}
+  </fieldset>
+  <button class="btn small ghost" type="submit">Record these as used</button>
+</form>
+{% endif %}
+{% endif %}
 {% endblock %}

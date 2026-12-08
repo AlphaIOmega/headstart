@@ -11,9 +11,9 @@ from fastapi import Body, FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 
 from .. import (analytics, answerlib, areas, ask, bank, careers, db, discovery, equity, followup, intel, interviews, learning, notify, persona,
-                ops, pay, portfolio, prep, radar, today, variants)
+                ops, pay, pipeline, portfolio, prep, radar, today, variants)
 from ..config import load_profile, load_variants
-from ..llm import EngineError, EngineUnavailable, LimitReached
+from ..llm import EngineError, EngineUnavailable, LimitReached, engine_label
 from .. import runlog
 from ..util import now_iso
 
@@ -155,7 +155,10 @@ def register(app: FastAPI, h) -> None:
 
     @app.get("/today", response_class=HTMLResponse)
     def today_page(request: Request):
-        return page(request, "today.html", **today.queue(cfg))
+        q = today.queue(cfg)
+        # Today carries one inline status for what affects the next action; the rest of the page-wide alerts
+        # (career bank, unreadable secrets) still show.
+        return page(request, "today.html", alerts=[a for a in h.system_alerts() if a.get("kind") in ("bank", "secret")], **q)
 
     @app.get("/today/review", response_class=HTMLResponse)
     def review_deck(request: Request):
@@ -173,23 +176,28 @@ def register(app: FastAPI, h) -> None:
                     radar_cfg=cfg["radar"], last=db.kv_get("radar_last"), kinds=radar.KIND_TEXT,
                     outcomes=[o for o in h.tpl.env.globals["OUTCOMES"]])
 
+    def _reply_back(back: str) -> str:
+        """Replies can be handled on the Replies page or on the application itself; go back to where it was."""
+        return back if back.startswith("/job/") and "//" not in back else "/replies"
+
     @app.post("/replies/{eid}/confirm")
-    def reply_confirm(eid: int, outcome: str = Form("")):
+    def reply_confirm(eid: int, outcome: str = Form(""), back: str = Form("")):
         try:
             job = radar.confirm(eid, outcome or None)
         except KeyError:
             raise HTTPException(404)
-        return _back("/replies", f"{job['company']}: marked {job['outcome'].replace('_', ' ')}.")
+        return _back(_reply_back(back), f"{job['company']}: marked {job['outcome'].replace('_', ' ')}.")
 
     @app.post("/replies/{eid}/dismiss")
-    def reply_dismiss(eid: int):
+    def reply_dismiss(eid: int, back: str = Form("")):
         radar.dismiss(eid)
-        return _back("/replies")
+        return _back(_reply_back(back), "Dismissed. Nothing about the application changed.")
 
     @app.post("/replies/{eid}/reassign")
-    def reply_reassign(eid: int, job_id: int = Form(...)):
+    def reply_reassign(eid: int, job_id: int = Form(...), back: str = Form("")):
         radar.reassign(eid, job_id)
-        return _back("/replies", "Moved to the other application.")
+        return _back(_reply_back(back) if not back.startswith("/job/") else f"/job/{job_id}#track",
+                     "Moved to the other application. Confirm it there.")
 
     @app.post("/replies/paste")
     def reply_paste(text: str = Form("")):
@@ -635,11 +643,12 @@ def register(app: FastAPI, h) -> None:
                     home=a.get("home"))
 
     @app.get("/pay", response_class=HTMLResponse)
-    def pay_page(request: Request, msg: str = ""):
+    def pay_page(request: Request, msg: str = "", job_id: int | None = None):
         jobs = db.q("SELECT id, company, title FROM jobs WHERE status IN ('applied','approved','filled') "
                     "ORDER BY applied_at DESC LIMIT 60")
         from ..config import load_areas
-        return page(request, "pay.html", nav="more", market=pay.market(cfg), offers=pay.compare(cfg), jobs=jobs,
+        pre = next(({"job_id": j["id"], "company": j["company"], "title": j["title"]} for j in jobs if j["id"] == job_id), {})
+        return page(request, "pay.html", nav="more", market=pay.market(cfg), offers=pay.compare(cfg), jobs=jobs, pre=pre,
                     msg=msg, sal=cfg["search"]["salary"], area_names=list((load_areas(cfg).get("areas") or {}).keys()))
 
     @app.post("/pay/offer")
@@ -807,7 +816,36 @@ def register(app: FastAPI, h) -> None:
 
     @app.get("/settings", response_class=HTMLResponse)
     def settings_page(request: Request, msg: str = ""):
-        return page(request, "settings.html", nav="more", msg=msg, current=ui_settings())
+        return page(request, "settings.html", nav="more", msg=msg, current=ui_settings(), caps=capabilities())
+
+    def capabilities() -> list[dict]:
+        """Watching, drafting, exporting and prefilling are separate things Headstart can do; each says whether it
+        is working here and what it needs."""
+        from .. import browser
+        boards = db.scalar("SELECT COUNT(*) FROM boards WHERE active=1") or 0
+        failing = db.scalar("SELECT COUNT(*) FROM boards WHERE active=1 AND failures>=3") or 0
+        ai_on = (cfg.get("ai") or {}).get("engine") not in (None, "", "none")
+        b = browser.status(cfg)
+        push = bool(cfg["notify"]["ntfy"].get("topic"))
+        return [
+            {"name": "Watching", "on": boards > 0,
+             "text": (f"{boards} board{'s' if boards != 1 else ''} watched" + (f", {failing} need a manual check" if failing else "")
+                      + ("; pushes to your phone" if push else "; no phone pushes")) if boards else
+                     "No board watched yet. Roles you add by hand still work.",
+             "needs": "Nothing else: no AI or phone needed.", "href": "/jobs/watchlist", "link": "Watchlist"},
+            {"name": "Drafting", "on": ai_on,
+             "text": f"{engine_label(cfg)} scores roles, drafts packets and checks every line" if ai_on else
+                     "Off: no AI connected. Apply with the manual kit and your own resume.",
+             "needs": "An AI connection.", "href": "/setup/ai", "link": "AI connection"},
+            {"name": "Exporting", "on": True,
+             "text": "Word files always; PDFs " + ("too" if b.get("ready") else "need a browser Headstart can drive"),
+             "needs": "Word: nothing. PDF: " + b.get("detail", "a browser") + ".", "href": "/system", "link": "System"},
+            {"name": "Prefilling", "on": bool(b.get("ready")),
+             "text": "Types contact details (and drafted answers on Greenhouse, Lever and Ashby) into the employer's form "
+                     "after you press Fill; you check and submit" if b.get("ready") else
+                     "Unavailable here: use the manual kit (copy and upload yourself).",
+             "needs": "An approved packet and a browser.", "href": "/system", "link": "System"},
+        ]
 
     @app.post("/settings/ui")
     async def settings_ui(request: Request):
@@ -849,7 +887,32 @@ def register(app: FastAPI, h) -> None:
                     variant_problems=variants.problems(cfg), variants=load_variants(cfg),
                     tier_log=list(reversed(db.kv_get("tier_log") or []))[:20], tier_held=db.kv_get("tier_held"), ops_cfg=cfg["ops"],
                     periodic={k: db.kv_get(f"periodic:{k}") for k in ("reminders", "radar", "followups", "intel", "ghosts",
-                                                                       "tiers", "dead_boards", "backup", "weekly")})
+                                                                       "tiers", "dead_boards", "backup", "weekly")},
+                    queue=db.queue_health(), stuck=pipeline.stuck(), outbox=notify.outbox_health(),
+                    **access_context(request))
+
+    def access_context(request: Request) -> dict:
+        from .. import access
+        import hashlib
+        token = request.cookies.get("hs_session")
+        nt, radar = cfg["notify"]["ntfy"], cfg.get("radar") or {}
+        return {"remote": access.remote_status(cfg),
+                "devices": access.sessions(hashlib.sha256(token.encode()).hexdigest() if token else None),
+                "has_password": bool(cfg["dashboard"].get("password")), "imports": access.imported_text(),
+                "push_on": bool(nt.get("topic")), "push_server": (nt.get("server") or "https://ntfy.sh").split("//")[-1],
+                "radar_on": bool(radar.get("enabled")), "radar_ai": bool(radar.get("use_ai", True))}
+
+    @app.post("/system/recover")
+    def system_recover():
+        got = db.reconcile_tasks()
+        moved = pipeline.reconcile(cfg)
+        for j in pipeline.stuck(minutes=0):          # still idle in a working step: start that step over
+            kind = {"triage": "triage", "scoring": "score", "drafting": "draft"}.get(j["stage"])
+            if kind:
+                db.enqueue(kind, j["id"], priority=300)
+                moved += 1
+        return _back("/system#queue", f"Picked up {got['requeued'] + moved} step(s) again"
+                     + (f"; {got['failed']} gave up after repeated interruptions" if got["failed"] else "") + ".")
 
     # ---- log ----------------------------------------------------------------------------
 
@@ -862,6 +925,15 @@ def register(app: FastAPI, h) -> None:
         d = runlog.live_data(cfg)
         d.pop("_shared", None)
         return h.tpl.TemplateResponse(request, "_log_live.html", d)
+
+    @app.get("/system/diagnostics")
+    def system_diagnostics():
+        from .. import diagnostics
+        from datetime import datetime
+        data = diagnostics.bundle(cfg)
+        name = f"headstart-diagnostics-{datetime.now():%Y%m%d-%H%M}.zip"
+        return Response(data, media_type="application/zip",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
     @app.post("/system/backup")
     def system_backup():

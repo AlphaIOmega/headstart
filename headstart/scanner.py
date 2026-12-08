@@ -5,7 +5,7 @@ import asyncio
 import logging
 import random
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import httpx
 
@@ -181,6 +181,7 @@ class Scanner:
             except Exception as e:
                 failures = (board.get("failures") or 0) + 1
                 wait = min(_every(board, self.cfg) * (2 ** min(failures, 5)), 120)
+                wait = max(wait, _retry_after_minutes(e))       # the board asked Headstart to slow down
                 db.x("UPDATE boards SET failures=?, last_error=?, next_due_at=? WHERE key=?",
                      (failures, f"{type(e).__name__}: {e}"[:200], _due_in(wait), key))
                 self._failed[key] = f"{type(e).__name__}: {e}".rstrip(": ")[:160]
@@ -223,7 +224,7 @@ class Scanner:
                     out["pushed"] += 1
                     await asyncio.to_thread(notify.job_found, db.job(info["job_id"]), self.cfg)
 
-            self._track_closures(board, live, bool(postings))
+            self._track_closures(board, live, postings)
             # A board that listed jobs and now lists none, scan after scan, has usually changed shape
             # (new ATS, new API), not emptied overnight.
             zero = (board.get("zero_streak") or 0) + 1 if not postings and (board.get("last_count") or board.get("zero_streak")) else 0
@@ -232,38 +233,91 @@ class Scanner:
                     notify.system_alert, self.cfg,
                     f"{board['company']}'s job board has returned no jobs for {zero} scans in a row, after listing some. "
                     "It may have moved to another job board; Sources has a check for that.", f"zero:{key}", 72)
+            complete, scope = getattr(postings, "complete", True), getattr(postings, "scope", "all")
             db.x("UPDATE boards SET baseline_done=1, last_ok_at=?, failures=0, last_error=NULL, last_count=?, "
-                 "last_ms=?, next_due_at=?, zero_streak=? WHERE key=?",
+                 "last_ms=?, next_due_at=?, zero_streak=?, coverage=?, scope=?, coverage_note=? WHERE key=?",
                  (now_iso(), len(postings) if postings or not board.get("last_count") else board["last_count"],
-                  int((time.monotonic() - t0) * 1000), _due_in(_every(board, self.cfg)), zero, key))
+                  int((time.monotonic() - t0) * 1000), _due_in(_every(board, self.cfg)), zero,
+                  "complete" if complete and scope == "all" else ("search" if complete else "partial"), scope,
+                  getattr(postings, "note", "") or None, key))
             return out
 
-    def _track_closures(self, board: dict, live: set[str], got_any: bool) -> None:
-        """Postings that vanish for several scans in a row are marked closed."""
-        rows = db.q("SELECT id, uid, status, miss_count, posting_closed_at FROM jobs WHERE source=? AND board=? "
-                    "AND (status IN ('new','low_fit','ready','approved','filled') "
-                    "OR (status='applied' AND posting_closed_at IS NULL))",
-                    (board["source"], board["board"]))
-        limit = self.cfg["scan"].get("closed_after_misses", 3)
-        seen_ids = [r["id"] for r in rows if r["uid"] in live]
-        if seen_ids:
-            marks = ",".join("?" * len(seen_ids))
-            db.x(f"UPDATE jobs SET miss_count=0, last_seen_at=? WHERE id IN ({marks})", [now_iso(), *seen_ids])
-        if not got_any and board.get("last_count"):
-            return          # an empty answer from a board that had jobs is more likely a glitch
-        for r in rows:
-            if r["uid"] in live:
-                continue
-            misses = (r["miss_count"] or 0) + 1
-            if misses >= limit and r["status"] == "applied":
-                # Keep the application; note that the posting is gone (filled, or no longer taking applicants).
-                db.update("jobs", r["id"], {"miss_count": misses, "posting_closed_at": now_iso()})
-                db.event(r["id"], "posting_closed", "taken down after you applied")
-            elif misses >= limit:
-                db.update("jobs", r["id"], {"miss_count": misses})
-                db.set_status(r["id"], "closed", stage=None, skip_reason="posting was taken down")
-            else:
-                db.update("jobs", r["id"], {"miss_count": misses})
+    def _track_closures(self, board: dict, live: set[str], postings) -> None:
+        track_closures(self.cfg, board, live, postings)
+
+
+def _retry_after_minutes(e: Exception) -> float:
+    """A 429 or 503 with Retry-After: how long the board asked for, in minutes (0 when it did not say)."""
+    resp = getattr(e, "response", None)
+    try:
+        v = (getattr(resp, "headers", None) or {}).get("retry-after")
+        return min(float(v) / 60, 24 * 60) if v else 0
+    except (TypeError, ValueError):
+        return 0
+
+
+def track_closures(cfg: Config, board: dict, live: set[str], postings) -> str:
+    """Count a posting as missing only when this read can vouch for it, and close it only after several such
+    reads over real time. Returns why misses were not counted ("" when they were).
+
+    A miss counts when the read was complete (no page cap or total left unread), returned something (an empty
+    answer from a board that had jobs is a glitch), did not lose more than half of a sizeable board at once, and
+    covered the same scope the posting was last seen in (a search with other terms says nothing about it). A role
+    closes after `scan.closed_after_misses` such misses AND `scan.closed_after_hours` since the first, so a burst
+    of scans after the computer wakes, or a clock that jumped, cannot close it."""
+    complete, scope = getattr(postings, "complete", True), getattr(postings, "scope", "all")
+    rows = db.q("SELECT id, uid, status, miss_count, first_missed_at, seen_scope, posting_closed_at FROM jobs "
+                "WHERE source=? AND board=? AND (status IN ('new','low_fit','ready','approved','filled') "
+                "OR (status='applied' AND posting_closed_at IS NULL))",
+                (board["source"], board["board"]))
+    limit = cfg["scan"].get("closed_after_misses", 3)
+    hours = float(cfg["scan"].get("closed_after_hours", 24))
+    now = now_iso()
+    seen_ids = [r["id"] for r in rows if r["uid"] in live]
+    if seen_ids:
+        marks = ",".join("?" * len(seen_ids))
+        db.x(f"UPDATE jobs SET miss_count=0, first_missed_at=NULL, last_seen_at=?, seen_scope=? WHERE id IN ({marks})",
+             [now, scope, *seen_ids])
+    last = board.get("last_count") or 0
+    if not postings and last:
+        return "empty"
+    if not complete:
+        return "partial"
+    # A board that suddenly lists less than half of its usual size is more likely broken than emptied. Its usual
+    # size holds through the drop; after three days at the new size, the new size is believed.
+    ref = board.get("ref_count") or last
+    if ref >= 10 and len(postings) < ref / 2:
+        since = board.get("drop_since") or now
+        try:
+            lasted = (datetime.fromisoformat(now) - datetime.fromisoformat(since)).total_seconds() / 3600
+        except ValueError:
+            lasted = 0
+        if lasted < 72:
+            db.x("UPDATE boards SET ref_count=?, drop_since=? WHERE key=?", (ref, since, board["key"]))
+            return "drop"
+    db.x("UPDATE boards SET ref_count=?, drop_since=NULL WHERE key=?", (len(postings), board["key"]))
+    for r in rows:
+        if r["uid"] in live:
+            continue
+        if scope != "all" and (r["seen_scope"] or "") != scope:
+            continue                       # last seen under other search terms: this read cannot say
+        misses = (r["miss_count"] or 0) + 1
+        first = r["first_missed_at"] or now
+        try:
+            waited = (datetime.fromisoformat(now) - datetime.fromisoformat(first)).total_seconds() / 3600
+        except ValueError:
+            waited = 0
+        if misses >= limit and waited >= hours and r["status"] == "applied":
+            # Keep the application; note that the posting is gone (filled, or no longer taking applicants).
+            db.update("jobs", r["id"], {"miss_count": misses, "first_missed_at": first, "posting_closed_at": now})
+            db.event(r["id"], "posting_closed", "taken down after you applied")
+        elif misses >= limit and waited >= hours:
+            db.update("jobs", r["id"], {"miss_count": misses, "first_missed_at": first})
+            db.set_status(r["id"], "closed", stage=None, skip_reason="posting was taken down")
+            db.event(r["id"], "posting_closed", f"not listed in {misses} complete reads over {int(waited)} hours")
+        else:
+            db.update("jobs", r["id"], {"miss_count": misses, "first_missed_at": first})
+    return ""
 
 
 async def scan_once(cfg: Config, only: list[str] | None = None) -> dict:

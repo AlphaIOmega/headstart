@@ -423,6 +423,9 @@ def wait_bg(name: str, seconds: float = 10.0) -> dict:
 def test_wizard_from_blank_install_to_watching(fresh, monkeypatch):
     c = TestClient(make_app(fresh), follow_redirects=False)
     assert c.get("/").headers["location"] == "/setup" and c.get("/pipeline").headers["location"] == "/setup"
+    assert c.get("/setup").headers["location"] == "/setup/start"               # two ways to start
+    assert "Watch for jobs" in c.get("/setup/start").text
+    assert c.post("/setup/start", data={"mode": "prepare"}).headers["location"] == "/setup/you"
     assert c.get("/setup").headers["location"] == "/setup/you"
     for step in ob.STEP_KEYS:
         r = c.get(f"/setup/{step}")
@@ -526,9 +529,10 @@ def test_wizard_from_blank_install_to_watching(fresh, monkeypatch):
 
 def test_entry_link_only_works_from_this_computer(fresh):
     ob.ensure_basics(fresh)
+    fresh["dashboard"]["host"] = "0.0.0.0"                     # reachable from the network, and still refused
     away = TestClient(make_app(fresh), follow_redirects=False, client=("192.168.1.50", 5555))
     key = ob.new_entry_key()
-    assert "/login" in away.get(f"/setup/enter?key={key}").headers["location"]
+    assert away.get(f"/setup/enter?key={key}").status_code == 403
     here = TestClient(make_app(fresh), follow_redirects=False, client=("127.0.0.1", 5555))
     assert here.get(f"/setup/enter?key={key}").headers["location"] == "/setup"
     assert here.get("/setup/you").status_code == 200

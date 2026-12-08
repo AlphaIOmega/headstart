@@ -6,7 +6,7 @@
 <div class="phead">{{ ic.tile("system") }}<div class="ptext"><h1>System</h1><p class="sub">Headstart's own health: heartbeat, security, backups and automatic changes.</p></div></div>
 
 <div class="tabset" id="system">
-  <nav class="seg" aria-label="System"><button data-tab="running">{{ ic.i("system", 17) }}Running</button><button data-tab="security">{{ ic.i("settings", 17) }}Security</button><button data-tab="backups">{{ ic.i("doc", 17) }}Backups</button><button data-tab="variants">{{ ic.i("stories", 17) }}Variants</button><button data-tab="tiers">{{ ic.i("sources", 17) }}Board changes</button></nav>
+  <nav class="seg" aria-label="System"><button data-tab="running">{{ ic.i("system", 17) }}Running</button><button data-tab="security">{{ ic.i("settings", 17) }}Security</button><button data-tab="access">{{ ic.i("settings", 17) }}Access and data</button><button data-tab="backups">{{ ic.i("doc", 17) }}Backups</button><button data-tab="variants">{{ ic.i("stories", 17) }}Variants</button><button data-tab="tiers">{{ ic.i("sources", 17) }}Board changes</button></nav>
 <section class="pane" data-pane="running">
 <div class="stats">
   <span><b>{{ (heartbeat|round|int ~ "m") if heartbeat is not none else "–" }}</b>since the scanner's last heartbeat</span>
@@ -14,6 +14,30 @@
 </div>
 <p class="sub">A separate watchdog (set up by `headstart service install`) pushes to your phone if the heartbeat goes quiet for {{ ops_cfg.heartbeat_stale_minutes }} minutes.{% if ops_cfg.healthcheck_url %} Each heartbeat also pings your outside check, so you hear about it even if the whole Headstart computer is down.{% else %} For a warning even when the whole Headstart computer is off, add an outside check (for example a free healthchecks.io check) as ops.healthcheck_url.{% endif %}</p>
 <p class="sub"><a href="/log">Open the log</a> to see when each board was searched, every push and AI call, and anything that went wrong.</p>
+
+<h2 id="queue">Work queue</h2>
+<div class="stats">
+  <span><b>{{ queue.lanes.fast.waiting }}</b>quick steps waiting{% if queue.lanes.fast.oldest %}, oldest {{ queue.lanes.fast.oldest|mins }}{% endif %}</span>
+  <span><b>{{ queue.lanes.ai.waiting }}</b>AI steps waiting{% if queue.lanes.ai.oldest %}, oldest {{ queue.lanes.ai.oldest|mins }}{% endif %}</span>
+  <span><b>{{ queue.lanes.fast.running + queue.lanes.ai.running }}</b>running now</span>
+</div>
+{% if stuck or queue.expired %}
+<div class="alert">{% if stuck %}{{ stuck|length }} role{{ "s" if stuck|length != 1 }} sitting in a working step with nothing queued for {{ "them" if stuck|length != 1 else "it" }}:
+  {% for j in stuck[:5] %}<a href="/job/{{ j.id }}">{{ j.title }} · {{ j.company }}</a> ({{ j.stage }}){{ ", " if not loop.last }}{% endfor %}.{% endif %}
+  {% if queue.expired %}{{ queue.expired }} step{{ "s" if queue.expired != 1 }} stopped reporting progress.{% endif %}
+  <form method="post" action="/system/recover" style="display:inline"><button class="btn small" type="submit">Pick up stuck work</button></form></div>
+{% else %}<p class="sub">Nothing stuck. Work a stopped or crashed Headstart left half-done is picked up again when it starts.</p>{% endif %}
+
+<h2 id="pushes">Phone pushes</h2>
+{% if outbox.waiting or outbox.sent or outbox.failed %}
+<div class="stats">
+  <span><b>{{ outbox.sent }}</b>accepted by ntfy in 24 hours</span>
+  <span><b>{{ outbox.waiting }}</b>waiting to send{% if outbox.oldest_minutes %}, oldest {{ outbox.oldest_minutes|mins }}{% endif %}</span>
+  <span><b>{{ outbox.failed }}</b>not delivered</span>
+</div>
+{% if outbox.last_failure %}<p class="sub">Last failure: {{ outbox.last_failure.last_error }}</p>{% endif %}
+{% else %}<p class="sub">No pushes in the last 24 hours.</p>{% endif %}
+<p class="sub">"Accepted" means ntfy took the message. Headstart cannot see whether your phone showed it. A message is retried for about an hour if ntfy is unreachable; if the reply to a send is lost, a retry may arrive twice.</p>
 <h2 id="browser">Browser for PDFs and forms</h2>
 {% set bj = browser.job %}
 {% if bj.state == "running" %}<div class="alert warn" role="status" data-poll-reload="/system/browser/state">Downloading Chromium (a few hundred MB). This takes a few minutes; the page reloads when it is done.</div>
@@ -32,11 +56,67 @@
 <form method="post" action="/system/fix-permissions" class="actions"><button class="btn small ghost">Make config files private</button></form>
 
 </section>
-<section class="pane" data-pane="backups">
-<p class="sub">Every night at {{ ops_cfg.backup_time }}, the database, config/ and every packet go into one archive in <code>{{ backup_dir }}</code>, keeping the last {{ ops_cfg.backup_keep }}. Point ops.backup_dir at an iCloud Drive or external-disk folder to keep a copy off this machine. Restore with <code>headstart restore &lt;file&gt;</code> while Headstart is stopped.</p>
-<form method="post" action="/system/backup" class="actions"><button class="btn small">Back up now</button></form>
-<table style="max-width:36rem">{% for b in backups %}<tr><td>{{ b.name }}</td><td class="num dim">{{ (b.bytes / 1e6)|round(1) }} MB</td></tr>{% else %}<tr><td class="dim">None yet.</td></tr>{% endfor %}</table>
+<section class="pane" data-pane="access">
+<h2 id="access">Who can open the dashboard</h2>
+<p><b>{{ remote.label }}</b>.{% if remote.refused %} Settings ask for remote access, but {{ remote.refused }}, so it stays on this computer.{% endif %}</p>
+{% if remote.mode %}
+<p class="sub">Other devices can read every page and sort: skip, record outcomes, sort replies and suggestions, snooze follow-ups. Approving, editing, prefill, Setup, settings, backups and diagnostics stay on this computer.{% if not remote.https and remote.mode == "lan" %} Traffic on your home network is not encrypted; Tailscale is the supported way to reach Headstart from a phone.{% endif %}</p>
+<form method="post" action="/devices/remote/off" class="actions"><button class="btn small">Turn remote access off</button></form>
+{% else %}
+<p class="sub">Phone pushes do not need remote access: they reach your phone either way. To open the dashboard from your phone, put this computer and the phone on Tailscale, then set <code>dashboard.host: 0.0.0.0</code> and <code>dashboard.remote: tailscale</code> in config.yaml and restart. A dashboard password is required; the phone can read and sort, not approve or edit. See <code>docs/data-map.md</code>.</p>
+{% endif %}
 
+<h2 id="devices">Signed-in browsers</h2>
+<table style="max-width:44rem">
+  <thead><tr><th scope="col">Browser</th><th scope="col">Where</th><th scope="col">Last used</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead>
+  {% for d in devices %}<tr>
+    <td>{{ d.device }}{% if d.current %} <span class="tag">this browser</span>{% endif %}</td>
+    <td class="dim">{% if d.local is none %}unknown{% elif d.local %}this computer{% else %}another device{% endif %}</td>
+    <td class="dim">{{ d.seen|ago if d.seen else "–" }}</td>
+    <td><form method="post" action="/devices/{{ d.id }}/signout"><button class="btn small ghost" aria-label="Sign out {{ d.device }}">Sign out</button></form></td>
+  </tr>{% else %}<tr><td class="dim" colspan="4">No browser is signed in with a password{% if not has_password %} (no dashboard password is set, so only this computer can open it){% endif %}.</td></tr>{% endfor %}
+</table>
+{% if devices|length > 1 %}<form method="post" action="/devices/others/signout" class="actions"><button class="btn small ghost">Sign out every other browser</button></form>{% endif %}
+
+<h2 id="data">Your data</h2>
+<p class="sub">Everything stays in this computer's data folder unless a feature below sends it. The full map of what is stored, sent and kept is in <code>docs/data-map.md</code>.</p>
+<table style="max-width:44rem">
+  <thead><tr><th scope="col">Goes to</th><th scope="col">What</th><th scope="col">Switch</th></tr></thead>
+  <tr><td>{{ ai_name() }}</td><td class="dim">Your career bank, the job description, and the drafts it checks. Nothing is sent before Setup → AI is connected.</td><td class="dim">Setup → AI</td></tr>
+  <tr><td>Phone pushes ({{ push_server }})</td><td class="dim">{% if push_on %}Role title, company, fit score and a link. No resume, answers or contact details.{% else %}Off.{% endif %}</td><td class="dim">Setup → Your phone</td></tr>
+  <tr><td>Your mailbox</td><td class="dim">{% if radar_on %}Read only: messages that look like replies to your applications{% if radar_ai %}; their subject and opening lines go to {{ ai_name() }} to sort them{% endif %}.{% else %}Off.{% endif %}</td><td class="dim">Setup → Extras</td></tr>
+  <tr><td>Job boards</td><td class="dim">Requests for public job listings. Nothing about you.</td><td class="dim">Sources</td></tr>
+</table>
+<h3 id="imports">Imported text</h3>
+{% if imports.files or imports.linkedin %}
+<p class="sub">Kept from Setup so a new draft of your career bank can be made: {% for f in imports.files %}{{ f.name }} ({{ "{:,}".format(f.chars) }} characters){{ ", " if not loop.last }}{% endfor %}{% if imports.linkedin %}{{ ", " if imports.files }}your LinkedIn export{% endif %}. Removing it keeps your saved career bank and answers.</p>
+<form method="post" action="/system/imports/clear" class="actions"><button class="btn small ghost">Remove imported text</button></form>
+{% else %}<p class="sub">None kept. Your career bank holds only what you confirmed.</p>{% endif %}
+
+<h2 id="diagnostics">Diagnostics</h2>
+<p class="sub">A small .zip for someone helping you: versions, settings with every secret blanked, queue and push health, and the recent log with your name, contact details and keys replaced. No career bank, packet, answer, job text or email is in it.</p>
+<p class="actions"><a class="btn small ghost" href="/system/diagnostics" download>Download diagnostics</a></p>
+</section>
+<section class="pane" data-pane="backups">
+<p class="sub">{% if ops_cfg.backup_time %}Every night at {{ ops_cfg.backup_time }}, the{% else %}Nightly backups are off. The{% endif %} database, config/ and every packet go into one archive in <code>{{ backup_dir }}</code>, keeping the last {{ ops_cfg.backup_keep }}. Each archive lists its own contents with checksums, and is checked when it is made and again before it is restored. Point ops.backup_dir at an iCloud Drive or external-disk folder to keep a copy off this machine.</p>
+<form method="post" action="/system/backup" class="actions"><button class="btn small">Back up now</button></form>
+<table style="max-width:44rem">
+  <thead><tr><th scope="col">Archive</th><th scope="col">Holds</th><th scope="col" class="num">Size</th></tr></thead>
+  {% for b in backups %}<tr><td>{{ b.name }}</td>
+    <td class="dim">{% if b.jobs is not none %}{{ b.jobs }} roles, {{ b.packets }} packet versions, {{ b.files }} files{% else %}older format (no contents list){% endif %}</td>
+    <td class="num dim">{{ (b.bytes / 1e6)|round(1) }} MB</td></tr>
+  {% else %}<tr><td class="dim" colspan="3">None yet.</td></tr>{% endfor %}
+</table>
+<h3>What a backup holds, and who can read it</h3>
+<p class="sub">Your career facts, every role and application, packet text and files, form answers and contact details, readable by anyone who has the file. Keep archives where you keep other private documents. API keys, passwords and your phone topic are never stored in a backup in plain text: after restoring on another computer, enter them again in Settings. A copied data folder holds the same private data, plus any secret your settings file keeps in plain text.</p>
+<h3 id="restore">Restoring, even if the dashboard will not open</h3>
+<ol class="sub">
+  <li>Stop Headstart: <code>headstart service stop</code> (or quit the app).</li>
+  <li>See your backups and what each holds: <code>headstart restore --list</code></li>
+  <li>Restore one: <code>headstart restore {{ backup_dir }}/&lt;archive&gt;</code>. Add <code>--with-config</code> to put back your settings and career bank too.</li>
+  <li>Start Headstart again and sign in (every sign-in is cleared by a restore).</li>
+</ol>
+<p class="sub">A restore checks the archive first and changes nothing if it is damaged. The data it replaces is kept beside your data folder; <code>headstart restore --undo</code> puts it back. If a restore is interrupted, the next start puts your data back as it was. The full guide is in <code>docs/recovery.md</code>.</p>
 </section>
 <section class="pane" data-pane="variants">
 <p class="sub">From <code>config/variants.yaml</code>. A draft for a company in a variant's sectors leads with, includes and avoids the entries listed.</p>

@@ -5,6 +5,8 @@ A rejection is an answer but not a response. Suggestions only change settings wh
 """
 from __future__ import annotations
 
+from datetime import datetime
+
 from . import db, notify
 from .config import Config, set_override
 from .util import iso_in, minutes_between, now_iso
@@ -159,4 +161,5 @@ def weekly(cfg: Config) -> bool:
         lines.append("A threshold change is suggested on Insights.")
     from . import persona
     return notify.send(cfg, f"Your week in {persona.app_name(cfg)}", "\n".join(lines), priority=2, tags=["bar_chart"],
-                       click=notify._dash(cfg, "/insights"), kind="weekly")
+                       click=notify._dash(cfg, "/insights"), kind="weekly",
+                       key=f"weekly:{datetime.now().strftime('%G-W%V')}")

@@ -23,6 +23,8 @@ from headstart.util import now_iso
 from headstart.web.app import make_app
 from headstart.worker import Worker
 
+from helpers import approve, approve_form, latest_id
+
 SRC = Path(filler.__file__).resolve().parents[1]
 DESC = "Run technical discovery and demos. Remote anywhere in the United States."
 
@@ -52,8 +54,10 @@ def fills(job_id, cfg) -> bool:
 
 
 def routes_refuse(cfg, job_id) -> bool:
+    """Approve and prefill both refuse, even when the page sends the right packet id and revision."""
     c = TestClient(make_app(cfg), follow_redirects=False)
-    return c.post(f"/job/{job_id}/approve").status_code == 409 and c.post(f"/job/{job_id}/prefill").status_code == 409
+    return (c.post(f"/job/{job_id}/approve", data=approve_form(cfg, job_id)).status_code == 409
+            and c.post(f"/job/{job_id}/prefill", data={"packet_id": latest_id(job_id)}).status_code == 409)
 
 
 def new_job(cfg):
@@ -61,10 +65,11 @@ def new_job(cfg):
 
 
 def approved_job(cfg, engine=None):
+    """A drafted, checked packet the candidate approved through the approve route (with its record)."""
     job_id = new_job(cfg)
     Worker(cfg, engine=engine or MockEngine(cfg)).drain()
     assert truth.gate(db.latest_packet(job_id)) == []
-    db.set_status(job_id, "approved", approved_at=now_iso())
+    assert approve(TestClient(make_app(cfg), follow_redirects=False), cfg, job_id).status_code == 303
     return job_id
 
 
@@ -94,8 +99,12 @@ def _called(call) -> str:
 def test_the_filler_has_exactly_one_caller_and_it_is_the_gated_route():
     callers = {(mod, fn) for mod, tree in _sources() for fn, call in _functions(tree) if _called(call) == "prefill_job"}
     assert callers == {("web/app.py", "run")}             # the thread body inside the /prefill route
-    typers = {(mod, fn) for mod, tree in _sources() for fn, call in _functions(tree) if _called(call) == "fill_page"}
-    assert typers == {("apply/filler.py", "prefill_job")}
+    # Only the session writes, and only through execute(plan); fill_page (plan + write, no confirmation) is
+    # for tests and has no caller in the app.
+    typers = {(mod, fn) for mod, tree in _sources() for fn, call in _functions(tree) if _called(call) == "execute"
+              and mod.startswith("apply/")}
+    assert typers == {("apply/filler.py", "prefill_job"), ("apply/filler.py", "fill_page")}
+    assert not {(mod, fn) for mod, tree in _sources() for fn, call in _functions(tree) if _called(call) == "fill_page"}
 
 
 def test_only_the_approve_route_approves_and_only_the_filler_marks_filled():
@@ -142,7 +151,23 @@ def test_packet_text_has_a_closed_list_of_writers():
 
 def test_approve_prefill_and_the_filler_all_ask_the_one_gate():
     askers = {(mod, fn) for mod, tree in _sources() for fn, call in _functions(tree) if _called(call) == "gate"}
-    assert {("web/app.py", "approve"), ("web/app.py", "prefill"), ("apply/filler.py", "prefill_job")} <= askers
+    assert {("web/app.py", "approve"), ("web/app.py", "prefill"), ("approval.py", "authorize")} <= askers
+    # The filler asks the approval service, which owns the gate and the revision check, before it opens a
+    # browser, again before it reads each page of the form, and once more right before it types.
+    authorizers = [(mod, fn) for mod, tree in _sources() for fn, call in _functions(tree) if _called(call) == "authorize"]
+    assert authorizers.count(("apply/filler.py", "prefill_job")) == 3
+    assert ("web/app.py", "prefill") in authorizers
+
+
+def test_only_the_approve_route_records_an_approval():
+    recorders = {(mod, fn) for mod, tree in _sources() for fn, call in _functions(tree) if _called(call) == "record"
+                 and isinstance(call.func, ast.Attribute) and getattr(call.func.value, "id", "") == "approval"}
+    assert recorders == {("web/app.py", "approve")}
+    writers = {(mod, fn) for mod, tree in _sources() for fn, call in _functions(tree)
+               if _called(call) in ("update", "insert", "x") and call.args and getattr(call.args[0], "value", "") == "approvals"}
+    assert writers == {("approval.py", "record")}
+    raw = [p.name for p in SRC.rglob("*.py") if re.search(r"(UPDATE|DELETE FROM|INSERT INTO)\s+approvals", p.read_text())]
+    assert raw == []
 
 
 # ---- 2. every state ------------------------------------------------------------------------------
@@ -170,12 +195,13 @@ def test_no_step_of_the_pipeline_can_be_approved_or_filled_before_verify_has_run
     assert db.job(job_id)["status"] == "ready" and truth.gate(db.latest_packet(job_id)) == []
     assert not fills(job_id, cfg)                                       # verified, but not approved
     c = TestClient(make_app(cfg), follow_redirects=False)
-    assert c.post(f"/job/{job_id}/prefill").status_code == 409
-    assert c.post(f"/job/{job_id}/approve").status_code == 303
+    assert c.post(f"/job/{job_id}/prefill", data={"packet_id": latest_id(job_id)}).status_code == 409
+    assert c.post(f"/job/{job_id}/approve").status_code == 409          # no packet id or revision: refused
+    assert approve(c, cfg, job_id).status_code == 303
     assert fills(job_id, cfg)                                           # the one way through
 
 
-def test_a_regenerated_version_is_locked_until_it_is_checked_even_though_the_job_was_approved(cfg, no_browser):
+def test_approving_version_1_never_authorizes_version_2_even_after_its_fact_check(cfg, no_browser):
     job_id = approved_job(cfg)
     assert fills(job_id, cfg)
     worker = Worker(cfg, engine=MockEngine(cfg))
@@ -185,6 +211,12 @@ def test_a_regenerated_version_is_locked_until_it_is_checked_even_though_the_job
     assert not fills(job_id, cfg) and routes_refuse(cfg, job_id)
     assert db.events(job_id)[-1]["kind"] == "prefill_refused"
     worker.drain()
+    assert truth.gate(db.latest_packet(job_id)) == []                   # version 2 passed its fact check…
+    assert not fills(job_id, cfg)                                       # …but the approval was for version 1
+    c = TestClient(make_app(cfg), follow_redirects=False)
+    assert c.post(f"/job/{job_id}/prefill", data={"packet_id": latest_id(job_id)}).status_code == 409
+    assert "You approved version 1. Version 2 is newer" in c.get(f"/job/{job_id}").text
+    assert approve(c, cfg, job_id).status_code == 303
     assert fills(job_id, cfg)
 
 
@@ -214,7 +246,10 @@ def test_when_the_model_check_cannot_run_the_packet_waits_for_zane(cfg, no_brows
     assert not fills(job_id, cfg) and routes_refuse(cfg, job_id)
     c = TestClient(make_app(cfg), follow_redirects=False)
     assert "I have read every line myself" in c.get(f"/job/{job_id}").text
-    assert c.post(f"/job/{job_id}/confirm", data={"key": truth.FACTCHECK_KEY}).json()["blocking"] == 0
+    r = c.post(f"/job/{job_id}/confirm", data={"key": truth.FACTCHECK_KEY, "packet_id": latest_id(job_id)})
+    assert r.json()["blocking"] == 0
+    assert not fills(job_id, cfg)                                       # verified by his say-so, not yet approved
+    assert approve(c, cfg, job_id).status_code == 303
     assert fills(job_id, cfg)                                           # only after his explicit say-so
 
 
@@ -227,7 +262,7 @@ def test_recheck_runs_the_model_layer_again_and_keeps_his_own_edits(cfg, no_brow
     truth.check_packet(p["id"], None, cfg)                              # as if the model layer had failed
     assert truth.gate(db.packet(p["id"])) == ["1 flagged line to settle"]
     c = TestClient(make_app(cfg), follow_redirects=False)
-    c.post(f"/job/{job_id}/edit", data={"key": "summary", "text": "My own summary of 12 years."})
+    c.post(f"/job/{job_id}/edit", data={"key": "summary", "text": "My own summary of 12 years.", "packet_id": latest_id(job_id)})
     assert c.post(f"/job/{job_id}/recheck").status_code == 303
     worker.drain()
     t = db.latest_packet(job_id)["truth"]
@@ -284,30 +319,36 @@ def test_his_own_edit_and_his_own_confirmation_are_the_only_things_that_unlock(c
     job_id = new_job(cfg)
     Worker(cfg, engine=MockEngine(cfg, responses={"verify": grade})).drain()
     c = TestClient(make_app(cfg), follow_redirects=False)
+    pid = latest_id(job_id)
     assert routes_refuse(cfg, job_id)
-    c.post(f"/job/{job_id}/edit", data={"key": "summary", "text": "Words I typed myself."})
+    c.post(f"/job/{job_id}/edit", data={"key": "summary", "text": "Words I typed myself.", "packet_id": pid})
     assert routes_refuse(cfg, job_id)                                   # one flag still open
-    c.post(f"/job/{job_id}/confirm", data={"key": "letter:0"})
+    c.post(f"/job/{job_id}/confirm", data={"key": "letter:0", "packet_id": pid})
     assert truth.gate(db.latest_packet(job_id)) == []
-    assert c.post(f"/job/{job_id}/approve").status_code == 303 and fills(job_id, cfg)
-    c.post(f"/job/{job_id}/edit", data={"key": "letter:1", "text": "An unflagged line, reworded by me."})
-    assert truth.gate(db.latest_packet(job_id)) == [] and fills(job_id, cfg)      # an edit never strands a packet
+    assert approve(c, cfg, job_id).status_code == 303 and fills(job_id, cfg)
+    r = c.post(f"/job/{job_id}/edit", data={"key": "headline", "text": "Clinical systems analyst, reworded by me", "packet_id": pid})
+    assert r.status_code == 200
+    assert truth.gate(db.latest_packet(job_id)) == []                   # an edit never strands the fact check…
+    assert not fills(job_id, cfg)                                       # …but approved text changed: approve again
+    assert approve(c, cfg, job_id).status_code == 303 and fills(job_id, cfg)
 
 
 def test_the_prefill_route_starts_the_filler_only_for_an_approved_verified_packet(cfg, monkeypatch):
     started = []
-    monkeypatch.setattr(filler, "prefill_job", lambda job_id, cfg: started.append(job_id))
+    monkeypatch.setattr(filler, "prefill_job", lambda job_id, cfg, **kw: started.append((job_id, kw)))
     job_id = new_job(cfg)
     Worker(cfg, engine=MockEngine(cfg)).drain()
     c = TestClient(make_app(cfg), follow_redirects=False)
     assert c.post(f"/job/{job_id}/prefill").status_code == 409 and not started
-    assert c.post(f"/job/{job_id}/approve").status_code == 303
-    assert c.post(f"/job/{job_id}/prefill").status_code == 200
+    assert approve(c, cfg, job_id).status_code == 303
+    assert c.post(f"/job/{job_id}/prefill", data={"packet_id": latest_id(job_id)}).status_code == 200
     for _ in range(100):
         if started:
             break
         time.sleep(0.02)
-    assert started == [job_id]
+    assert [j for j, _ in started] == [job_id]
+    kw = started[0][1]
+    assert kw["files"] is False and kw["answers"] is False and kw["revision"] and kw["run_id"]   # nothing unasked
 
 
 def test_old_packets_without_fingerprints_do_not_pass(cfg, no_browser):

@@ -8,6 +8,8 @@ from headstart.llm import MockEngine
 from headstart.web.app import make_app
 from headstart.worker import Worker
 
+from helpers import approve, latest_id, page_approval_form
+
 DESC = "Run technical discovery and demos. Remote anywhere in the United States."
 
 
@@ -30,7 +32,7 @@ def test_password_gate(cfg):
     assert c.get("/health").json()["ok"] is True
     assert c.post("/login", data={"password": "wrong"}).status_code == 401
     r = c.post("/login", data={"password": "s3cret", "next": "//evil.example"})
-    assert r.status_code == 303 and r.headers["location"] == "/"
+    assert r.status_code == 303 and r.headers["location"] == "/today"
     assert c.get("/").status_code == 200
 
 
@@ -60,13 +62,18 @@ def test_flag_buttons_say_what_each_does(cfg, ready_job):
 
 def test_flagged_packet_cannot_be_approved_until_settled(cfg, ready_job):
     c = TestClient(make_app(cfg), follow_redirects=False)
-    assert c.post(f"/job/{ready_job}/approve").status_code == 409
+    form = page_approval_form(c, ready_job)                     # the page offers the form, with the button disabled
+    assert form and form["packet_id"] == latest_id(ready_job)
+    assert c.post(f"/job/{ready_job}/approve", data=form).status_code == 409
     assert c.post(f"/job/{ready_job}/prefill").status_code == 409
-    r = c.post(f"/job/{ready_job}/edit", data={"key": "summary", "text": "  My own   summary. "})
-    assert r.json()["text"] == "My own summary." and r.json()["blocking"] == 0
+    r = c.post(f"/job/{ready_job}/edit", data={"key": "summary", "text": "  My own   summary. ",
+                                                "packet_id": latest_id(ready_job)})
+    assert r.json()["text"] == "My own summary." and r.json()["blocking"] == 0 and r.json()["gate"] == []
     p = db.latest_packet(ready_job)
     assert p["resume"]["summary"]["text"] == "My own summary." and p["stale"] == 1
-    r = c.post(f"/job/{ready_job}/approve")
+    assert c.post(f"/job/{ready_job}/approve", data=form).status_code == 409        # the revision it showed is gone
+    assert r.json()["revision"] != form["revision"]
+    r = c.post(f"/job/{ready_job}/approve", data={**form, "revision": r.json()["revision"]})
     assert r.status_code == 303 and r.headers["location"].endswith("/apply")
     assert db.job(ready_job)["status"] == "approved"
 
@@ -74,7 +81,7 @@ def test_flagged_packet_cannot_be_approved_until_settled(cfg, ready_job):
 def test_confirm_can_save_the_fact_to_the_bank(cfg, ready_job):
     from headstart.config import load_profile
     c = TestClient(make_app(cfg))
-    r = c.post(f"/job/{ready_job}/confirm", data={"key": "summary", "save_fact": "1"})
+    r = c.post(f"/job/{ready_job}/confirm", data={"key": "summary", "save_fact": "1", "packet_id": latest_id(ready_job)})
     assert r.json()["blocking"] == 0 and r.json()["fact_id"].startswith("fact-")
     assert len(load_profile(cfg)["confirmed_facts"]) == 1
 

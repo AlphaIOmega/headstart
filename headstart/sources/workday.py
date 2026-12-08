@@ -13,7 +13,7 @@ import httpx
 
 from ..config import search_terms
 from ..util import html_to_text, now, to_iso
-from . import BoardDown, Posting
+from . import BoardDown, Listing, Posting, search_scope
 
 
 def split_board(board: str) -> tuple[str, str, str]:
@@ -25,9 +25,11 @@ async def fetch_list(client: httpx.AsyncClient, board: str, company: str, cfg) -
     host, tenant, site = split_board(board)
     url = f"https://{host}/wday/cxs/{tenant}/{site}/jobs"
     seen: dict[str, Posting] = {}
+    truncated = False
+    terms = search_terms(cfg)
     # Workday boards can hold thousands of jobs, so search instead of listing everything.
-    for term in search_terms(cfg):
-        offset = 0
+    for term in terms:
+        offset, total = 0, 0
         while offset < 100:
             r = await client.post(url, json={"limit": 20, "offset": offset, "searchText": term,
                                              "appliedFacets": {}},
@@ -47,9 +49,13 @@ async def fetch_list(client: httpx.AsyncClient, board: str, company: str, cfg) -
                     posted_at=_coarse_date(j.get("postedOn")), posted_precise=False,
                 )
             offset += len(items)
-            if len(items) < 20 or offset >= int(data.get("total") or 0):
+            total = max(total, int(data.get("total") or 0))
+            if len(items) < 20 or offset >= total:
                 break
-    return list(seen.values())
+        if total > offset:
+            truncated = True              # more matches than Headstart reads; the rest were not seen
+    return Listing(seen.values(), complete=not truncated, scope=search_scope(terms),
+                   note="more matches than the first 100 for a search term" if truncated else "")
 
 
 async def fetch_detail(client: httpx.AsyncClient, board: str, native_id: str, cfg) -> dict:

@@ -98,10 +98,10 @@ def test_without_a_password_only_this_computer_is_let_in(cfg):
     cfg["dashboard"]["password"] = ""
     here = TestClient(make_app(cfg), follow_redirects=False, client=("127.0.0.1", 50000))
     assert here.get("/settings").status_code == 200
+    cfg["dashboard"]["host"] = "0.0.0.0"                       # even bound to the network: no password, no remote
     lan = TestClient(make_app(cfg), follow_redirects=False, client=("192.168.1.50", 50000))
-    r = lan.get("/settings")
-    assert r.status_code == 303 and r.headers["location"].startswith("/login")
-    assert lan.post("/settings", data={}).status_code == 401
+    assert lan.get("/settings").status_code == 403
+    assert lan.post("/settings", data={}).status_code == 403
 
 
 @pytest.mark.parametrize("target,ok", [
@@ -118,7 +118,7 @@ def test_sign_in_never_redirects_off_the_dashboard(cfg):
     cfg["dashboard"]["password"] = "pw"
     c = TestClient(make_app(cfg), follow_redirects=False)
     r = c.post("/login", data={"password": "pw", "next": "/\\evil.example"})
-    assert r.status_code == 303 and r.headers["location"] == "/"
+    assert r.status_code == 303 and r.headers["location"] == "/today"
 
 
 def test_entry_link_goes_where_asked_but_only_on_this_dashboard(cfg):

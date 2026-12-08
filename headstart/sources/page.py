@@ -26,7 +26,7 @@ import httpx
 
 from ..config import search_terms
 from ..util import clip, html_to_text, to_iso
-from . import Posting
+from . import Listing, Posting, search_scope
 
 log = logging.getLogger(__name__)
 
@@ -440,7 +440,9 @@ async def fetch_list(client: httpx.AsyncClient, board: str, company: str, cfg) -
                 location=j["location"], url=j["url"], apply_url=j["url"], posted_precise=False))
     if not seen and statuses and min(statuses) >= 400:
         raise httpx.HTTPError(f"the careers page answered {min(statuses)}")
-    return list(seen.values())
+    url0, _ = split_board(board)
+    terms = (cfg["scan"].get("page_search_terms") or search_terms(cfg)) if "{q}" in url0 else []
+    return Listing(seen.values(), complete=True, scope=search_scope(terms))
 
 
 async def fetch_detail(client: httpx.AsyncClient, board: str, native_id: str, cfg) -> dict:

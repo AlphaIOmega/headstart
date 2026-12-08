@@ -196,6 +196,9 @@ def _borrowed_terms(text: str, posting: str, bank_words: set[str], company_words
     posting_low = posting.lower()
     for sentence in re.split(r"(?<=[.!?:;])\s+", text):
         tokens = re.findall(r"[A-Za-z][A-Za-z0-9+#./-]*", sentence)
+        # An acronym joined to a word ("PMP-certified", "AWS-based") is checked on its own as well.
+        tokens += [part for tok in tokens if "-" in tok
+                   for part in tok.strip("./-").split("-")[:1] if len(part) >= 2 and part.isupper()]
         for i, tok in enumerate(tokens):
             t = tok.strip("./-")
             is_cap = t[:1].isupper() and (i > 0 or t.isupper() or any(c.isupper() for c in t[1:]))
@@ -275,8 +278,11 @@ def check_packet(packet_id: int, engine, cfg: Config) -> dict:
         flags.append(_flag(FACTCHECK_KEY, "warn", "unchecked",
                            "the AI fact-check is turned off (ai.verify_with_llm); only the rule checks were applied"))
     seen = item_hashes(packet)
-    # Lines you edited or confirmed earlier are your statement; they stay settled while their text is unchanged.
-    mine = {k: v for k, v in ((packet.get("truth") or {}).get("user") or {}).items() if seen.get(k) == v.get("h")}
+    evidence = evidence_hashes(packet, profile)
+    # Lines you edited or confirmed earlier are your statement; they stay settled while their text, and the
+    # career-bank entries they cite, are unchanged. (Records from before 0.5 carry no evidence fingerprint.)
+    mine = {k: v for k, v in ((packet.get("truth") or {}).get("user") or {}).items()
+            if seen.get(k) == v.get("h") and (v.get("e") is None or v.get("e") == evidence.get(k))}
     for f in flags:
         if f["key"] in mine and f["key"] != FACTCHECK_KEY:
             f["resolved"] = mine[f["key"]].get("how") or "confirmed"
@@ -284,7 +290,8 @@ def check_packet(packet_id: int, engine, cfg: Config) -> dict:
              "model_checked": bool(wanted and engine is not None)}
     db.update("packets", packet_id, {"truth": truth})
     db.event(job["id"], "verified",
-             f"{len(blocking(truth))} blocking, {sum(1 for f in flags if f['level'] == 'warn')} to glance at")
+             f"version {packet['version']}: {len(blocking(truth))} blocking, "
+             f"{sum(1 for f in flags if f['level'] == 'warn')} to glance at")
     return truth
 
 
@@ -304,6 +311,23 @@ def item_hashes(packet: dict) -> dict[str, str]:
     out = {i["key"]: _h(i["text"]) for i in packet_items(packet)}
     out["competencies"] = _h("|".join((packet.get("resume") or {}).get("competencies") or []))
     return out
+
+
+def evidence_hashes(packet: dict, profile: dict) -> dict[str, str]:
+    """For every line, a fingerprint of the career-bank entries it cites, as they read now."""
+    idx = bank.index(profile)
+    return {i["key"]: _h("|".join(f"{s}={idx.get(s, '')}" for s in i.get("source_ids") or []))
+            for i in packet_items(packet)}
+
+
+def line_hash_of(text) -> str:
+    """The fingerprint a line with this text has (what item_hashes stores for it)."""
+    return _h(text)
+
+
+def line_hash(packet: dict, key: str) -> str | None:
+    """The fingerprint of one line as it reads now (None for a key that is not a line)."""
+    return item_hashes(packet).get(key)
 
 
 def gate(packet: dict | None) -> list[str]:
@@ -333,19 +357,27 @@ def open_flags(truth: dict | None, key: str | None = None) -> list[dict]:
             if not f.get("resolved") and (key is None or f["key"] == key)]
 
 
-def resolve(packet_id: int, key: str, how: str) -> int:
-    """Mark every open flag on one item resolved ('edited' or 'confirmed')."""
+def resolve(packet_id: int, key: str, how: str, profile: dict | None = None) -> int:
+    """Mark every open flag on one item resolved ('edited' or 'confirmed').
+
+    The decision is recorded for this exact line of this exact version: the line's fingerprint, the
+    fingerprint of the career-bank entries it cites (when the profile is given), the flags it settled and
+    when. A later change to the line or to its evidence makes the record stop applying."""
     packet = db.packet(packet_id)
     truth = packet.get("truth") or {"flags": []}
-    n = 0
+    n, settled = 0, []
     for f in truth.get("flags") or []:
         if f["key"] == key and not f.get("resolved"):
             f["resolved"] = how
+            settled.append(f.get("kind"))
             n += 1
     # Record the line as yours, as it reads now. An edit is your own words even when nothing was flagged.
     h = item_hashes(packet).get(key)
     if h is not None:
-        truth.setdefault("user", {})[key] = {"h": h, "how": how}
+        rec = {"h": h, "how": how, "at": now_iso(), "version": packet.get("version"), "settled": settled}
+        if profile is not None:
+            rec["e"] = evidence_hashes(packet, profile).get(key)
+        truth.setdefault("user", {})[key] = rec
         if isinstance(truth.get("seen"), dict):
             truth["seen"][key] = h
     if n or h is not None:

@@ -52,6 +52,10 @@ async def run(cfg: Config, engine=None, on_listening=None, sockets=None) -> None
     """Run until stopped. `on_listening(shutdown)` is called once the dashboard accepts connections;
     `shutdown` may be called from any thread. `sockets`: already-bound listening sockets for the dashboard
     (the Windows app binds its own, exclusively), instead of binding dashboard.host/port here."""
+    from . import backup
+    note = backup.recover(cfg)             # a restore that stopped part-way is rolled back before anything opens
+    if note:
+        log.warning(note)
     db.init(cfg.db_path)
     apply_overrides(cfg)
     stop = asyncio.Event()
@@ -90,7 +94,11 @@ async def run(cfg: Config, engine=None, on_listening=None, sockets=None) -> None
     tls = {}
     if dash.get("ssl_certfile") and dash.get("ssl_keyfile"):
         tls = {"ssl_certfile": dash["ssl_certfile"], "ssl_keyfile": dash["ssl_keyfile"]}
-    server = uvicorn.Server(uvicorn.Config(app, host=dash.get("host", "0.0.0.0"), port=int(dash.get("port", 8765)),
+    from . import security
+    plan = security.bind_plan(dash)
+    if plan["refused"]:
+        log.warning("dashboard stays on this computer: %s (Settings → Phone access)", plan["refused"])
+    server = uvicorn.Server(uvicorn.Config(app, host=plan["host"], port=int(dash.get("port", 8765)),
                                            log_level="warning", access_log=False, proxy_headers=False, **tls))
     server.install_signal_handlers = lambda: None
 

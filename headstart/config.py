@@ -61,6 +61,7 @@ DEFAULTS: dict = {
         "timeout_seconds": 25,
         "user_agent": "Mozilla/5.0 (compatible; Headstart/0.2; personal job-search tool)",
         "closed_after_misses": 3,
+        "closed_after_hours": 24,       # and this long since the first miss, so a burst of scans cannot close a role
         "workday_search_terms": [],   # what to type into big boards' search boxes; blank = the first core titles
         "page_search_terms": [],      # for careers pages whose address has {q}; blank = the Workday terms
         "page_min_minutes": 20,       # a careers page read by Headstart is never loaded more often than this
@@ -105,7 +106,9 @@ DEFAULTS: dict = {
         "quiet_hours": {"start": "23:00", "end": "06:30", "urgent_breaks_through": True},
         "daily_digest": "08:00",
     },
-    "dashboard": {"host": "0.0.0.0", "port": 8765, "public_url": "http://localhost:8765",
+    # 127.0.0.1: this computer only. Remote access (see security.py) needs a network host, a password and a
+    # mode: "tailscale" (supported) or "lan" (home network; also how a pre-0.5 network bind is read).
+    "dashboard": {"host": "127.0.0.1", "remote": "", "port": 8765, "public_url": "http://localhost:8765",
                   "password": "",
                   "session_days": 30,          # a sign-in lasts at most this long
                   "idle_days": 14,             # ...and ends sooner if unused this long

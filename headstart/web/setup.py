@@ -8,13 +8,14 @@ their own ntfy topic.
 from __future__ import annotations
 
 import asyncio
+import re
 import logging
 from urllib.parse import quote
 
 from fastapi import Body, FastAPI, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
-from .. import bank, db, discovery, notify, persona, security
+from .. import bank, db, discovery, notify, persona, pipeline, security
 from .. import prices as price_list
 from .. import onboarding as ob
 from ..config import ConfigGuard, load_answers, load_companies, load_profile, save_companies, timezone_name
@@ -97,7 +98,100 @@ def register(app: FastAPI, h) -> None:
     def setup_home(request: Request):
         if not ob.is_done(cfg):
             ob.begin()
+            if not ob.state().get("mode") and not ob.state().get("steps"):
+                return RedirectResponse("/setup/start", status_code=303)
         return RedirectResponse(f"/setup/{ob.next_step(cfg) if not ob.is_done(cfg) else 'you'}", status_code=303)
+
+    # ---- 0. two ways to start, and a sample to look at first ------------------------------------
+
+    @app.get("/setup/start", response_class=HTMLResponse)
+    def start(request: Request, msg: str = ""):
+        ob.begin()
+        return page(request, "setup_start.html", nav="setup", msg=msg, alerts=[])
+
+    @app.post("/setup/start")
+    def start_choice(request: Request, mode: str = Form("prepare")):
+        mode = mode if mode in ("watch", "prepare") else "prepare"
+        ob._save_state(mode=mode)
+        return basics(request, RedirectResponse("/setup/watch" if mode == "watch" else "/setup/you", status_code=303))
+
+    @app.get("/setup/watch", response_class=HTMLResponse)
+    def watch(request: Request, msg: str = ""):
+        t = cfg["search"]
+        return page(request, "setup_watch.html", nav="setup", msg=msg, alerts=[],
+                    core=", ".join(t["titles"].get("core") or []), remote=t.get("remote_us", True),
+                    areas="\n".join(a["name"] + (": " + ", ".join(a.get("match") or []) if a.get("match") else "")
+                                    for a in t.get("areas") or []))
+
+    @app.post("/setup/watch")
+    def watch_save(request: Request, core: str = Form(""), remote: str = Form(""), areas: str = Form(""),
+                   employer: str = Form(""), where: str = Form(""), job_url: str = Form(""), job_company: str = Form(""),
+                   job_title: str = Form(""), job_location: str = Form(""), job_text: str = Form("")):
+        """The short path: what to look for, where, and one employer or one role. No career bank, AI or phone."""
+        titles = [t.strip().lower() for t in re.split(r"[,\n]", core) if t.strip()]
+        if not titles:
+            return _back("/setup/watch", "Add at least one job title to look for.")
+        area_list = ob.parse_areas(areas)
+        if not remote and not area_list:
+            return _back("/setup/watch", "Tick remote, or add at least one place you would work.")
+        has_role = bool(job_url.strip() or (job_company.strip() and job_title.strip()))
+        if not employer.strip() and not has_role:
+            return _back("/setup/watch", "Add one employer to watch, or one role you found yourself.")
+        ob.save_settings(cfg, {"search": {"titles": {"core": titles}, "remote_us": bool(remote), "areas": area_list}})
+        notes, job_id = [], None
+        if employer.strip():
+            notes.append(_add_employer(employer.strip(), where.strip()))
+        if has_role:
+            if job_url.strip():
+                try:
+                    job_id = asyncio.run(pipeline.add_from_ats_url(cfg, job_url.strip()))
+                except Exception as e:
+                    log.warning("watch path: add by URL failed: %s", e)
+            if job_id is None:
+                if not (job_company.strip() and job_title.strip()):
+                    return _back("/setup/watch", "Headstart cannot read that link by itself. Add the company and the "
+                                                 "job title (and paste the description if you have it).")
+                job_id = pipeline.add_manual(cfg, job_url.strip(), job_company.strip(), job_title.strip(),
+                                             job_location.strip(), job_text.strip())
+            notes.append("Saved the role you added.")
+        ob._save_state(mode="watch")
+        ob.mark("target")
+        ob.finish()
+        db.event(None, "setup_watch", ", ".join(titles))
+        target = f"/job/{job_id}" if job_id else "/jobs"
+        return basics(request, _back(target, " ".join(notes) + " Headstart is watching. To have it draft "
+                                     "applications too, finish Prepare an application in Settings."))
+
+    def _add_employer(name: str, where: str) -> str:
+        comps = load_companies(cfg)
+        if any(c["name"].lower() == name.lower() for c in comps):
+            return f"{name} is already watched."
+        entry: dict = {"name": name, "tier": "normal"}
+        if where.startswith("http"):
+            entry["careers_url"] = where
+        elif where:
+            entry["domain"] = where.replace("https://", "").replace("http://", "").strip("/")
+        from ..sources.resolver import resolve
+        try:
+            hit = asyncio.run(resolve(entry, cfg))
+        except Exception as e:
+            hit = {"unresolved": str(e)}
+        if hit.get("source"):
+            entry.update(source=hit["source"], board=hit["board"])
+            msg = f"Watching {name}: found its {hit['source']} job board."
+        else:
+            entry["watch_manually"] = True
+            msg = (f"{name}'s board needs a manual check: Headstart could not read it, so it is listed under "
+                   "Careers pages for you to open.")
+        comps.append(entry)
+        save_companies(cfg, comps)
+        return msg
+
+    @app.get("/setup/demo", response_class=HTMLResponse)
+    def demo(request: Request):
+        """A self-contained sample: built in memory from fixed data. Nothing is saved, sent or asked of an AI."""
+        from .. import demo as demo_mod
+        return page(request, "demo.html", nav="setup", alerts=[], d=demo_mod.sample())
 
     @app.get("/setup/state")
     def setup_state():
@@ -260,7 +354,8 @@ def register(app: FastAPI, h) -> None:
         for f in files or []:
             if not f.filename:
                 continue
-            data = await f.read(ob.MAX_UPLOAD + 1) if not f.filename.lower().endswith(".zip") else await f.read()
+            cap = ob.MAX_ARCHIVE if f.filename.lower().endswith(".zip") else ob.MAX_UPLOAD
+            data = await f.read(cap + 1)                 # never more than one byte past the limit
             try:
                 if f.filename.lower().endswith(".zip"):
                     li = await asyncio.to_thread(ob.read_linkedin_export, data)
@@ -543,7 +638,8 @@ def register(app: FastAPI, h) -> None:
         from ..cli import _lan_ip
         resp = wiz(request, "phone", msg, ntfy=n["ntfy"], quiet=n.get("quiet_hours") or {}, digest=n.get("daily_digest") or "",
                    public_url=d.get("public_url") or "", lan=f"http://{_lan_ip()}:{d.get('port', 8765)}",
-                   tz=timezone_name(cfg), password_set=bool(d.get("password")), password=d.get("password") or "")
+                   tz=timezone_name(cfg), password_set=bool(d.get("password")), password=d.get("password") or "",
+                   remote_on=bool(security.bind_plan(d)["mode"]))
         if "dashboard password" in made:
             h.start_session(resp, request)
         return resp
@@ -679,4 +775,6 @@ def register(app: FastAPI, h) -> None:
         ob.mark("finish")
         ob.finish()
         db.x("UPDATE boards SET next_due_at=? WHERE active=1", (ob.now_iso(),))
-        return _back("/today", f"Setup is done. {persona.app_name(cfg)} is watching your companies; new roles will reach your phone.")
+        phone = bool(((cfg.get("notify") or {}).get("ntfy") or {}).get("topic"))
+        return _back("/today", f"Setup is done. {persona.app_name(cfg)} is watching your companies; new matches "
+                               + ("will reach your phone and appear on Today." if phone else "will appear on Today."))

@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Watch for jobs · {{ app_name() }}{% endblock %}
+{% block content %}
+<div class="phead"><div class="ptext"><h1>Watch for jobs</h1><p class="sub">Three answers, then {{ app_name() }} starts looking. You can change any of them later in Settings → What you want.</p></div></div>
+<form method="post" action="/setup/watch" class="card watchform">
+  <label for="core">Job titles to look for</label>
+  <input id="core" name="core" type="text" value="{{ core }}" placeholder="solutions engineer, implementation consultant" required aria-describedby="core-help">
+  <p id="core-help" class="sub small">Separate titles with commas. A posting matches when its title contains one of them.</p>
+
+  <fieldset class="plain"><legend>Where you would work</legend>
+    <label class="check"><input type="checkbox" name="remote" value="1" {{ "checked" if remote }}> Remote anywhere in the US</label>
+    <label for="areas">Places (optional), one per line</label>
+    <textarea id="areas" name="areas" rows="2" placeholder="Denver area: denver, boulder, aurora">{{ areas }}</textarea>
+  </fieldset>
+
+  <fieldset class="plain"><legend>One employer to watch, or one role you found</legend>
+    <label for="employer">Employer</label>
+    <input id="employer" name="employer" type="text" placeholder="Acme">
+    <label for="where">Its website or careers page (optional)</label>
+    <input id="where" name="where" type="text" placeholder="acme.com or https://acme.com/careers">
+    <details><summary>Or add a role you found yourself</summary>
+      <label for="job_url">Link to the posting</label><input id="job_url" name="job_url" type="url" placeholder="https://…">
+      <label for="job_company">Company</label><input id="job_company" name="job_company" type="text">
+      <label for="job_title">Job title</label><input id="job_title" name="job_title" type="text">
+      <label for="job_location">Location</label><input id="job_location" name="job_location" type="text">
+      <label for="job_text">Description (paste it, optional)</label><textarea id="job_text" name="job_text" rows="4"></textarea>
+    </details>
+  </fieldset>
+  <div class="actions"><button class="btn">Start watching</button><a class="btn ghost" href="/setup/start">Back</a></div>
+</form>
+{% endblock %}

@@ -21,7 +21,7 @@ _EEO_OPTIONS = re.compile(r"^(male|female|non-?binary|decline to (self[- ]identi
                           r"i (don't|do not) wish to answer|prefer not to (say|answer))$", re.I)
 
 
-def draft_packet(job_id: int, engine, cfg: Config, notes: str = "") -> int:
+def draft_packet(job_id: int, engine, cfg: Config, notes: str = "", task_id: int | None = None) -> int:
     """Draft a resume and letter for a job; returns the new packet id."""
     job = db.job(job_id)
     profile = load_profile(cfg)
@@ -45,7 +45,7 @@ def draft_packet(job_id: int, engine, cfg: Config, notes: str = "") -> int:
         "job_id": job_id, "version": version, "resume": resume, "letter": letter,
         "keywords": keyword_coverage(job.get("fit") or {}, resume, letter),
         "feedback": notes or None, "stale": 1, "created_at": now_iso(), "updated_at": now_iso(),
-        "variant": vname,
+        "variant": vname, "task_id": task_id,
     })
     db.event(job_id, "drafted", f"version {version}" + (f", notes: {notes[:80]}" if notes else ""))
     return packet_id
@@ -126,7 +126,7 @@ def draft_answers(job_id: int, engine, cfg: Config, extra_question: str | None =
         raise ValueError("no packet yet")
     answers = dict(packet.get("answers") or {})
     if extra_question:
-        qid = f"asked-{sum(1 for k in answers if k.startswith('asked-')) + 1}"
+        qid = "asked-new"            # the real id is given when the answer is stored (see the merge below)
         questions = [{"id": qid, "label": extra_question.strip(), "type": "textarea", "options": []}]
     else:
         questions = [{"id": q["id"], "label": q["label"], "type": q.get("type"), "options": q.get("options") or []}
@@ -143,6 +143,7 @@ def draft_answers(job_id: int, engine, cfg: Config, extra_question: str | None =
     # Words an answer may repeat without citing the bank: the question, the role, and the person's standard answers.
     pool = " ".join([job.get("company") or "", job.get("title") or ""]
                     + [str(v) for v in (load_answers(cfg) or {}).values() if v])
+    drafted = {}
     for a in out.get("answers") or []:
         q = by_id.get(a.get("id"))
         if not q:
@@ -155,10 +156,21 @@ def draft_answers(job_id: int, engine, cfg: Config, extra_question: str | None =
         # copy or rewrite; the filler never types it.
         problems = truth.text_flags(answer, a.get("source_ids") or [], profile,
                                     extra_pool=pool + " " + q["label"]) if answer else []
-        answers[q["id"]] = {"label": q["label"], "type": q.get("type"), "options": q["options"],
+        drafted[q["id"]] = {"label": q["label"], "type": q.get("type"), "options": q["options"],
                             "answer": answer, "needs_user": bool(a.get("needs_user")) or not answer or bool(problems),
                             "source_ids": a.get("source_ids") or [], "note": a.get("note") or "",
                             "checked": True, "flags": problems}
-    db.update("packets", packet["id"], {"answers": answers, "updated_at": now_iso()})
-    db.event(job_id, "answers_drafted", f"{len(questions)} question(s)")
+    # The model call takes a while, and other answers (another pasted question, a new version) may have been
+    # stored meanwhile. Merge into what is stored now, under the write lock, so no write is lost: re-read the
+    # latest packet and add only the questions this call answered.
+    with db._write_lock:
+        target = db.latest_packet(job_id) or packet
+        answers = dict(target.get("answers") or {})
+        for qid, a in drafted.items():
+            if qid == "asked-new":
+                taken = [int(k.split("-")[1]) for k in answers if re.fullmatch(r"asked-\d+", k)]
+                qid = "asked-" + str(max(taken, default=0) + 1)
+            answers[qid] = a
+        db.update("packets", target["id"], {"answers": answers, "updated_at": now_iso()})
+    db.event(job_id, "answers_drafted", f"{len(questions)} question(s), version {target['version']}")
     return answers

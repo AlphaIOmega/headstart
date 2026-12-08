@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% import "_icons.html" as ic %}
+{% block title %}Jobs · {{ app_name() }}{% endblock %}
+{% block main_class %}wide{% endblock %}
+{% block content %}
+{% macro qs(v=view, qq=q, ff=filters) %}?view={{ v }}{% if qq %}&q={{ qq|urlencode }}{% endif %}{% for x in ff %}&f={{ x }}{% endfor %}{% endmacro %}
+<div class="phead"><div class="ptext"><h1>Jobs</h1><p class="sub">Roles Headstart found or you added, until you apply. Submitted ones are in <a href="/applications">Applications</a>.</p></div>
+  <div class="pact"><a class="btn small" href="/sources#add">Add job</a><a class="btn small ghost" href="/jobs/watchlist">Watchlist</a><a class="btn small ghost" href="/">Screening board</a></div></div>
+
+<form class="jobsbar" method="get" action="/jobs" role="search" aria-label="Search jobs" data-autosubmit>
+  <input type="hidden" name="view" value="{{ view }}">
+  <label class="sr-only" for="jobs-q">Search title, company or location</label>
+  <input id="jobs-q" type="search" name="q" value="{{ q }}" placeholder="Search title, company or location">
+  <fieldset class="plain filters"><legend class="sr-only">Filters</legend>
+    {% for k, label in filter_names.items() %}<label class="check chip"><input type="checkbox" name="f" value="{{ k }}" {{ "checked" if k in filters }}> {{ label }}</label>{% endfor %}
+  </fieldset>
+  <button class="btn small ghost apply-btn">Apply</button>
+</form>
+
+<nav class="seg" aria-label="Job views">
+  {% for k, label in views.items() if k != "snoozed" or counts.snoozed or view == "snoozed" %}<a class="segl {{ 'on' if view == k }}" href="/jobs{{ qs(k) }}" {% if view == k %}aria-current="page"{% endif %}>{{ label }}<span class="badge">{{ counts[k] }}</span></a>{% endfor %}
+</nav>
+
+{% if view == "new" and not rows and not q and not filters %}
+  {% set st = search_state %}
+  <div class="card empty-state" role="status">
+  {% if st.kind == "no_source" %}<h2>Choose where to look</h2><p class="sub">Headstart has no employer or board to watch yet.</p>
+    <p class="actions"><a class="btn small" href="/sources#add">Add employer</a><a class="btn small ghost" href="/sources#add">Add a job manually</a></p>
+  {% elif st.kind == "checking" %}<h2>Checking {{ st.boards }} board{{ "s" if st.boards != 1 }}</h2><p class="sub">The first scan is running. Roles appear here as they are found; you can keep working meanwhile.</p>
+    <p class="actions"><a class="btn small ghost" href="/jobs/watchlist">View watchlist</a></p>
+  {% elif st.kind == "unreadable" %}<h2>{{ "This board needs" if st.boards == 1 else "These boards need" }} a manual check</h2><p class="sub">Headstart could not read {{ st.failing_names|join(", ") }}{% if st.failing > 3 %} and others{% endif %}.</p>
+    <p class="actions"><a class="btn small" href="/jobs/watchlist">Open careers pages</a><a class="btn small ghost" href="/sources#add">Add a job</a></p>
+  {% else %}<h2>No new roles right now</h2><p class="sub">{{ st.boards }} board{{ "s" if st.boards != 1 }} watched{% if st.scanned %}, last read <span data-ts="{{ st.scanned }}" data-ago="1">{{ st.scanned|ago }}</span>{% endif %}{% if st.failing %}; {{ st.failing }} need{{ "s" if st.failing == 1 }} a manual check{% endif %}. New matches appear here when they are posted.</p>
+    <p class="actions"><a class="btn small ghost" href="/sources#add">Add a job</a><a class="btn small ghost" href="/jobs/watchlist">View watchlist</a></p>
+  {% endif %}</div>
+{% else %}
+<div class="board joblist" id="jobs-list" data-list="{{ here }}">
+{% for j in rows %}{% set sn = seen(j) %}{% set ts = sn.ts %}
+  <div class="row jobrow" data-row="{{ j.id }}">
+    <span class="clock {{ ts|age_class }}" data-ts="{{ ts }}" title="{{ sn.verb }} {{ ts|ago }}"><span class="vh">{{ sn.verb }} </span>{{ ts|clock }}<span class="vh"> ago</span></span>
+    <span class="jr-main">
+      <a class="title" href="/job/{{ j.id }}?from={{ here|urlencode }}">{{ j.title }}</a>
+      <span class="sub">{{ j.company }} · {{ j.location or "location not stated" }}{% if j.comp_max %} · {{ j.comp_min|money }}–{{ j.comp_max|money }}{% elif j.comp %} · {{ j.comp }}{% else %} · pay not stated{% endif %} · {{ sn.verb|lower }} {{ ts|ago }}</span>
+      <span class="why">{{ j.reason }}</span>
+      <span class="state {{ j.row_class }}">{{ j.row_state }}</span>
+      <span class="jr-acts">
+        {% if view in ("new", "saved", "snoozed") %}
+        <form method="post" action="/job/{{ j.id }}/save"><input type="hidden" name="on" value="{{ 0 if j.saved_at else 1 }}"><input type="hidden" name="back" value="{{ here }}"><button class="btn small ghost" aria-label="{{ 'Unsave' if j.saved_at else 'Save' }} {{ j.title }} at {{ j.company }}">{{ "Saved ✓" if j.saved_at else "Save" }}</button></form>
+        <details class="snooze"><summary class="btn small ghost">Snooze</summary>
+          <form method="post" action="/job/{{ j.id }}/snooze" class="inline"><input type="hidden" name="back" value="{{ here }}">
+            <label for="sz-{{ j.id }}">Hide until</label> <input id="sz-{{ j.id }}" type="date" name="until" min="{{ today_min }}" required>
+            <button class="btn small">Snooze</button></form>
+          {% if view == "snoozed" %}<form method="post" action="/job/{{ j.id }}/snooze"><input type="hidden" name="back" value="{{ here }}"><input type="hidden" name="until" value=""><button class="btn small ghost">Wake now</button></form>{% endif %}
+        </details>
+        <form method="post" action="/job/{{ j.id }}/archive"><input type="hidden" name="back" value="{{ here }}"><button class="btn small ghost" aria-label="Archive {{ j.title }} at {{ j.company }}">Archive</button></form>
+        {% else %}
+        <form method="post" action="/job/{{ j.id }}/restore"><input type="hidden" name="back" value="{{ here }}"><button class="btn small ghost" aria-label="Put back {{ j.title }} at {{ j.company }}">Put back</button></form>
+        {% endif %}
+      </span>
+    </span>
+    <span class="fit {{ 'hi' if (j.fit_score or 0) >= 75 else ('lo' if (j.fit_score or 0) < 60) }}" aria-label="{{ 'fit ' ~ j.fit_score if j.fit_score is not none else 'not scored yet' }}">{{ j.fit_score if j.fit_score is not none else "" }}</span>
+  </div>
+{% else %}
+  <div class="empty">{% if q or filters %}Nothing matches. <a href="/jobs?view={{ view }}">Clear search and filters</a>{% elif view == "saved" %}Nothing saved. Save a role from New to keep it here.{% elif view == "snoozed" %}Nothing snoozed.{% else %}Nothing archived. Skipped, archived and closed roles land here, and can be put back.{% endif %}</div>
+{% endfor %}
+</div>
+{% endif %}
+{% endblock %}

@@ -148,7 +148,16 @@ in it are locked with a key kept in your login Keychain, so a copy of the folder
 none of them. **Uninstall Headstart…** in the menu moves the app to the Trash and asks whether to
 remove your data too; that box starts unticked.
 
-## Setup takes about fifteen minutes
+## Setup takes two to fifteen minutes
+
+Headstart first asks what you want to do first:
+
+- **Watch for jobs** (about two minutes): the role you want, where you would work, and one employer
+  to watch or one job link. No resume, AI or phone needed. New postings appear in **Jobs**.
+- **Prepare an application** (about fifteen minutes): the full setup below, so Headstart can draft a
+  tailored, fact-checked resume and letter for each role.
+
+Not sure yet? **Look at a sample first** shows a made-up role, packet and application. The full setup:
 
 1. **You.** Name, contact details, your LinkedIn address, and a sentence on what you want.
 2. **AI connection.** Pick one, test it, choose which model does what.
@@ -176,7 +185,10 @@ You can reopen any step later from **More → Setup**.
 - **United States only.** Location matching understands US cities, states and "remote in the US".
 - **Opening it from your phone.** At home, use the address shown in setup. Away from home, put the
   computer and phone on a private network such as Tailscale. Do not expose Headstart to the open
-  internet.
+  internet. From the phone you can read and sort (save, skip, snooze, confirm replies); editing,
+  approving and prefill stay on the computer.
+- **You approve one exact version.** Approval covers the packet as you saw it. Change a line, and
+  Headstart asks you to look again before prefill. Nothing counts as submitted until you confirm it.
 - **Cost.** A subscription has no per-use charge but has usage limits; Headstart pauses and
   retries when it reaches one. With an API key, enter the provider's prices in setup and set a
   daily cap.

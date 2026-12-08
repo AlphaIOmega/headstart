@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   description TEXT, department TEXT,
   comp TEXT, comp_min INTEGER, comp_max INTEGER, questions TEXT,
   posted_at TEXT, posted_precise INTEGER DEFAULT 1,
-  first_seen_at TEXT NOT NULL, last_seen_at TEXT, miss_count INTEGER DEFAULT 0,
+  first_seen_at TEXT NOT NULL, last_seen_at TEXT, miss_count INTEGER DEFAULT 0, first_missed_at TEXT, seen_scope TEXT,
   fresh_at TEXT,
   fingerprint TEXT, repost_of INTEGER,
   status TEXT NOT NULL DEFAULT 'new',
@@ -29,7 +29,8 @@ CREATE TABLE IF NOT EXISTS jobs (
   backlog INTEGER DEFAULT 0, manual INTEGER DEFAULT 0,
   notified_at TEXT, scored_at TEXT, ready_at TEXT, approved_at TEXT, filled_at TEXT, applied_at TEXT,
   outcome TEXT, outcome_at TEXT, follow_up_at TEXT, skip_reason TEXT, notes TEXT, error TEXT,
-  posting_closed_at TEXT, follow_ups INTEGER DEFAULT 0
+  posting_closed_at TEXT, follow_ups INTEGER DEFAULT 0,
+  saved_at TEXT, archived_at TEXT, snooze_until TEXT, prev_status TEXT
 );
 CREATE INDEX IF NOT EXISTS jobs_status ON jobs(status);
 CREATE INDEX IF NOT EXISTS jobs_fp ON jobs(fingerprint);
@@ -41,7 +42,7 @@ CREATE TABLE IF NOT EXISTS packets (
   resume TEXT, letter TEXT, answers TEXT, truth TEXT, keywords TEXT, files TEXT,
   feedback TEXT, stale INTEGER DEFAULT 1,
   created_at TEXT NOT NULL, updated_at TEXT,
-  ats TEXT, variant TEXT
+  ats TEXT, variant TEXT, task_id INTEGER
 );
 CREATE INDEX IF NOT EXISTS packets_job ON packets(job_id, version);
 
@@ -50,16 +51,34 @@ CREATE TABLE IF NOT EXISTS tasks (
   kind TEXT NOT NULL, job_id INTEGER, priority INTEGER DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'queued', attempts INTEGER DEFAULT 0,
   payload TEXT, error TEXT, not_before TEXT,
-  created_at TEXT NOT NULL, started_at TEXT, finished_at TEXT
+  created_at TEXT NOT NULL, started_at TEXT, finished_at TEXT,
+  op_key TEXT, owner TEXT, lease_until TEXT
 );
 CREATE INDEX IF NOT EXISTS tasks_status ON tasks(status, priority);
+
+-- The candidate's approval of one exact packet revision (see approval.py). Rows are only ever added.
+CREATE TABLE IF NOT EXISTS approvals (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  job_id INTEGER NOT NULL, packet_id INTEGER NOT NULL, version INTEGER NOT NULL,
+  revision TEXT NOT NULL, payload TEXT, destination TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS approvals_job ON approvals(job_id, id);
+
+CREATE TABLE IF NOT EXISTS prefill_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  job_id INTEGER NOT NULL, packet_id INTEGER, revision TEXT, host TEXT, scope TEXT, files INTEGER DEFAULT 0,
+  outcome TEXT NOT NULL DEFAULT 'opening', detail TEXT, plan TEXT, counts TEXT,
+  suggested_at TEXT, started_at TEXT NOT NULL, finished_at TEXT
+);
+CREATE INDEX IF NOT EXISTS prefill_runs_job ON prefill_runs(job_id, id);
 
 CREATE TABLE IF NOT EXISTS boards (
   key TEXT PRIMARY KEY, company TEXT, source TEXT, board TEXT, tier TEXT,
   baseline_done INTEGER DEFAULT 0,
   last_ok_at TEXT, last_try_at TEXT, last_error TEXT, last_count INTEGER,
   failures INTEGER DEFAULT 0, next_due_at TEXT, last_ms INTEGER, active INTEGER DEFAULT 1,
-  zero_streak INTEGER DEFAULT 0
+  zero_streak INTEGER DEFAULT 0, coverage TEXT, scope TEXT, coverage_note TEXT, ref_count INTEGER, drop_since TEXT
 );
 
 CREATE TABLE IF NOT EXISTS career_checks (
@@ -76,15 +95,42 @@ CREATE INDEX IF NOT EXISTS events_job ON events(job_id);
 
 CREATE TABLE IF NOT EXISTS notifications (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, kind TEXT, job_id INTEGER,
-  title TEXT, message TEXT, priority INTEGER, delivered INTEGER, error TEXT
+  title TEXT, message TEXT, priority INTEGER, delivered INTEGER, error TEXT,
+  state TEXT, sent_at TEXT
 );
+
+-- Alerts to send, one row per logical event (key), delivered by a loop of their own (notify.deliver_due).
+-- notifications keeps the readable history; rows there from before the outbox existed are left as they were.
+CREATE TABLE IF NOT EXISTS outbox (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  key TEXT NOT NULL UNIQUE, kind TEXT, job_id INTEGER, notification_id INTEGER,
+  title TEXT, message TEXT, priority INTEGER, tags TEXT, click TEXT, actions TEXT,
+  status TEXT NOT NULL DEFAULT 'queued', attempts INTEGER DEFAULT 0,
+  due_at TEXT NOT NULL, created_at TEXT NOT NULL, owner TEXT, lease_until TEXT,
+  sent_at TEXT, last_error TEXT, error_class TEXT
+);
+CREATE INDEX IF NOT EXISTS outbox_due ON outbox(status, due_at);
 
 CREATE TABLE IF NOT EXISTS llm_calls (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, purpose TEXT, model TEXT,
   job_id INTEGER, ok INTEGER, duration_ms INTEGER, cost_usd REAL, error TEXT,
-  provider TEXT, tokens_in INTEGER, tokens_out INTEGER
+  provider TEXT, tokens_in INTEGER, tokens_out INTEGER,
+  attempts INTEGER, repairs INTEGER, failure TEXT, priced INTEGER, reserved_usd REAL
 );
 CREATE INDEX IF NOT EXISTS llm_ts ON llm_calls(ts);
+
+-- One row per request sent to a provider (a logical call in llm_calls may need a repair or a retry).
+CREATE TABLE IF NOT EXISTS llm_attempts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, call_id INTEGER, ts TEXT NOT NULL, n INTEGER, kind TEXT,
+  duration_ms INTEGER, tokens_in INTEGER, tokens_out INTEGER, ok INTEGER, failure TEXT
+);
+CREATE INDEX IF NOT EXISTS llm_attempts_call ON llm_attempts(call_id);
+
+-- Spend held for calls in progress, so two calls cannot both pass a small daily cap. Expired rows are ignored.
+CREATE TABLE IF NOT EXISTS ai_reservations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, purpose TEXT, amount_usd REAL NOT NULL, created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT);
 
@@ -177,7 +223,7 @@ CREATE TABLE IF NOT EXISTS cases (
 
 JSON_COLS = {"rule", "fit", "questions", "resume", "letter", "answers", "truth", "keywords",
              "files", "payload", "thread", "result", "saved", "ats", "flags", "source_ids", "tags",
-             "dns", "signals", "recall", "news", "glassdoor", "facts", "plan", "body", "asked", "sec", "funding", "market", "extra"}
+             "dns", "signals", "recall", "news", "glassdoor", "facts", "plan", "body", "asked", "sec", "funding", "market", "extra", "counts", "actions"}
 
 # Jobs the user still has something to do with, or that the system is working on.
 OPEN_STATUSES = ("new", "low_fit", "ready", "approved", "filled")
@@ -200,12 +246,20 @@ def init(path: Path) -> None:
         c.executescript(SCHEMA)
         _add_missing_columns(c)
         c.commit()
+        _migrate_approvals()
     if fresh:                      # the database holds your applications and sessions: owner-only from the start
         try:
             import os
             os.chmod(_path, 0o600)
         except OSError:
             pass
+
+
+def close() -> None:
+    """Close this thread's connection (a restore moves the database file)."""
+    if getattr(_local, "conn", None) is not None:
+        _local.conn.close()
+        _local.conn = None
 
 
 def _add_missing_columns(c: sqlite3.Connection) -> None:
@@ -220,6 +274,19 @@ def _add_missing_columns(c: sqlite3.Connection) -> None:
             col, decl = m.group(1), " ".join(m.group(2).split())
             if col not in have and "PRIMARY KEY" not in decl.upper() and "UNIQUE" not in decl.upper():
                 c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl.replace('NOT NULL', '')}")
+
+
+def _migrate_approvals() -> None:
+    """Once per database (Headstart 0.5): a role approved or prefilled before approvals were tied to an exact
+    packet revision keeps its status, files, history and outcome, but its old approval no longer allows a
+    prefill. Each such role gets one history note saying so. Safe to run again: it is stamped in kv."""
+    if kv_get("migrated:approval_records"):
+        return
+    for r in q("SELECT id FROM jobs WHERE status IN ('approved','filled') "
+               "AND id NOT IN (SELECT job_id FROM approvals)"):
+        event(r["id"], "approval_needs_review",
+              "approved before approvals were tied to a version; review and approve again before prefilling")
+    kv_set("migrated:approval_records", now_iso())
 
 
 def conn() -> sqlite3.Connection:
@@ -272,6 +339,14 @@ def x(sql: str, args: tuple | list = ()) -> int:
         return cur.lastrowid or cur.rowcount
 
 
+def changed(sql: str, args: tuple | list = ()) -> int:
+    """Run a write and return how many rows it changed (0 means a guarded transition did not apply)."""
+    with _write_lock:
+        cur = conn().execute(sql, args)
+        conn().commit()
+        return cur.rowcount
+
+
 def claim_first_push(job_id: int) -> bool:
     """Mark a job as pushed, only if nothing has pushed it yet. True means the caller sends the push.
     Two code paths (or the scanner and the worker) deciding at the same moment can't both win."""
@@ -290,6 +365,16 @@ def insert(table: str, fields: dict) -> int:
         cur = conn().execute(f"INSERT INTO {table} ({cols}) VALUES ({marks})", list(f.values()))
         conn().commit()
         return cur.lastrowid
+
+
+def insert_new(table: str, fields: dict) -> int | None:
+    """INSERT OR IGNORE: the new row's id, or None when a unique key already holds this row (any process)."""
+    f = _enc(fields)
+    with _write_lock:
+        cur = conn().execute(f"INSERT OR IGNORE INTO {table} ({', '.join(f)}) VALUES ({', '.join('?' for _ in f)})",
+                             list(f.values()))
+        conn().commit()
+        return cur.lastrowid if cur.rowcount == 1 else None
 
 
 def update(table: str, row_id: int, fields: dict) -> None:
@@ -354,19 +439,47 @@ LLM_KINDS = ("score", "draft", "verify", "answer", "intel", "prep", "followup", 
 
 
 def enqueue(kind: str, job_id: int | None, priority: int = 0, payload: dict | None = None,
-            dedupe: bool = True, not_before: str | None = None) -> int | None:
+            dedupe: bool = True, not_before: str | None = None, key: str | None = None) -> int | None:
+    """Queue a task. With dedupe, a task of the same kind for the same job that is already queued or running
+    absorbs this one. `key` narrows that to one operation (for example "packet:12"), so work for a newer
+    packet version is never swallowed by work still pending for an older one."""
     with _write_lock:
         if dedupe and job_id is not None:
-            dup = scalar("SELECT id FROM tasks WHERE kind=? AND job_id=? AND status IN ('queued','running')",
-                         (kind, job_id))
+            dup = scalar("SELECT id FROM tasks WHERE kind=? AND job_id=? AND COALESCE(op_key,'')=? "
+                         "AND status IN ('queued','running')", (kind, job_id, key or ""))
             if dup:
                 return None
-        return insert("tasks", {"kind": kind, "job_id": job_id, "priority": priority,
+        return insert("tasks", {"kind": kind, "job_id": job_id, "priority": priority, "op_key": key,
                                 "payload": payload, "created_at": now_iso(), "not_before": not_before})
 
 
-def claim_task(kinds: tuple[str, ...] | None = None, exclude: tuple[str, ...] | None = None) -> dict | None:
-    """Atomically take the highest-priority runnable task, optionally limited by kind."""
+# ---- durable task claims ----------------------------------------------------------------------------------
+#
+# A claim is a guarded transition (queued → running, only if still queued) that stamps the claiming process as
+# owner and a lease. The owner renews the lease while it works (renew_leases); finishing is guarded by owner,
+# so a process whose lease was taken over cannot overwrite the new owner's result. reconcile_tasks() puts back
+# work whose owner died: an expired lease, a dead process on this computer, or a row from before leases.
+
+TASK_LEASE_MINUTES = {"fast": 5, "ai": 20}
+MAX_INTERRUPTIONS = 3
+
+
+def process_owner() -> str:
+    import os
+    import socket
+    return f"{socket.gethostname()}:{os.getpid()}"
+
+
+def _lease_for(kind: str) -> str:
+    from .util import iso_in
+    return iso_in(minutes=TASK_LEASE_MINUTES["ai" if kind in LLM_KINDS else "fast"])
+
+
+def claim_task(kinds: tuple[str, ...] | None = None, exclude: tuple[str, ...] | None = None,
+               owner: str | None = None) -> dict | None:
+    """Atomically take the highest-priority runnable task, optionally limited by kind. Safe across processes:
+    the claim only applies if the row is still queued when this process writes it."""
+    owner = owner or process_owner()
     where, args = "", []
     if kinds:
         where = f" AND kind IN ({','.join('?' * len(kinds))})"
@@ -374,31 +487,105 @@ def claim_task(kinds: tuple[str, ...] | None = None, exclude: tuple[str, ...] | 
     elif exclude:
         where = f" AND kind NOT IN ({','.join('?' * len(exclude))})"
         args = list(exclude)
-    with _write_lock:
+    for _ in range(5):
         t = q1("SELECT * FROM tasks WHERE status='queued' AND (not_before IS NULL OR not_before<=?)"
                + where + " ORDER BY priority DESC, id ASC LIMIT 1", [now_iso(), *args])
         if not t:
             return None
-        x("UPDATE tasks SET status='running', started_at=?, attempts=attempts+1 WHERE id=?",
-          (now_iso(), t["id"]))
-        t["attempts"] += 1
-        return t
+        if changed("UPDATE tasks SET status='running', started_at=?, attempts=attempts+1, owner=?, lease_until=? "
+                   "WHERE id=? AND status='queued'", (now_iso(), owner, _lease_for(t["kind"]), t["id"])) == 1:
+            t.update(status="running", attempts=t["attempts"] + 1, owner=owner)
+            return t
+    return None                     # lost the race five times: let the caller come back
 
 
 def finish_task(task_id: int, error: str | None = None, retry_at: str | None = None,
-                count_attempt: bool = True) -> None:
+                count_attempt: bool = True, owner: str | None = None) -> bool:
+    """Close (or re-queue) a task this process holds. Returns False, changing nothing, if another process has
+    taken it over since (this one's lease ran out)."""
+    guard, args = ("AND status='running' AND owner=?", [owner]) if owner else ("", [])
     if retry_at:
         # An outage is not the task's fault: it should not use up one of its retries.
-        x("UPDATE tasks SET status='queued', error=?, not_before=?, attempts=attempts-? WHERE id=?",
-          (error, retry_at, 0 if count_attempt else 1, task_id))
-    else:
-        x("UPDATE tasks SET status=?, error=?, finished_at=? WHERE id=?",
-          ("failed" if error else "done", error, now_iso(), task_id))
+        return changed(f"UPDATE tasks SET status='queued', error=?, not_before=?, attempts=attempts-?, owner=NULL, "
+                       f"lease_until=NULL WHERE id=? {guard}",
+                       [error, retry_at, 0 if count_attempt else 1, task_id, *args]) == 1
+    return changed(f"UPDATE tasks SET status=?, error=?, finished_at=?, lease_until=NULL WHERE id=? {guard}",
+                   ["failed" if error else "done", error, now_iso(), task_id, *args]) == 1
+
+
+def renew_leases(owner: str) -> int:
+    """The owner is alive: extend the lease of every task it is running."""
+    n = 0
+    for t in q("SELECT id, kind FROM tasks WHERE status='running' AND owner=?", (owner,)):
+        n += changed("UPDATE tasks SET lease_until=? WHERE id=? AND owner=? AND status='running'",
+                     (_lease_for(t["kind"]), t["id"], owner))
+    return n
+
+
+def _owner_dead(owner: str | None) -> bool:
+    """True only when the owner is a process on this computer that no longer exists."""
+    import os
+    import socket
+    host, _, pid = (owner or "").rpartition(":")
+    if host != socket.gethostname() or not pid.isdigit():
+        return False
+    if int(pid) == os.getpid():
+        return False
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return True
+    except (PermissionError, OSError):
+        return False
+    return False
+
+
+def reconcile_tasks() -> dict:
+    """Put back running work whose owner is gone: no lease at all (from before leases, or a crash mid-claim),
+    an expired lease, or a dead process on this computer. A task interrupted MAX_INTERRUPTIONS times is failed
+    with a reason instead of looping. Returns {"requeued": n, "failed": n}."""
+    out = {"requeued": 0, "failed": 0}
+    now = now_iso()
+    for t in q("SELECT * FROM tasks WHERE status='running'"):
+        gone = t.get("lease_until") is None or t["lease_until"] < now or _owner_dead(t.get("owner"))
+        if not gone:
+            continue
+        if t["attempts"] >= MAX_INTERRUPTIONS:
+            n = changed("UPDATE tasks SET status='failed', error=?, finished_at=?, owner=NULL, lease_until=NULL "
+                        "WHERE id=? AND status='running' AND COALESCE(owner,'')=?",
+                        (f"interrupted {t['attempts']} times; retry it from the dashboard", now, t["id"], t.get("owner") or ""))
+            out["failed"] += n
+        else:
+            n = changed("UPDATE tasks SET status='queued', owner=NULL, lease_until=NULL, "
+                        "error='interrupted (Headstart stopped or crashed); picked up again' "
+                        "WHERE id=? AND status='running' AND COALESCE(owner,'')=?", (t["id"], t.get("owner") or ""))
+            out["requeued"] += n
+    return out
 
 
 def requeue_running() -> None:
-    """Tasks left 'running' by a crash or restart go back in the queue."""
-    x("UPDATE tasks SET status='queued' WHERE status='running'")
+    """Kept for older callers: the restart reconciliation pass."""
+    reconcile_tasks()
+
+
+def queue_health() -> dict:
+    """What the owner sees about the queue: how much is waiting on each lane and for how long, and what is stuck."""
+    from .util import age_minutes
+    rows = q("SELECT kind, status, created_at, started_at, lease_until FROM tasks WHERE status IN ('queued','running')")
+    lanes = {"fast": {"waiting": 0, "running": 0, "oldest": None}, "ai": {"waiting": 0, "running": 0, "oldest": None}}
+    now = now_iso()
+    stuck = []
+    for r in rows:
+        lane = lanes["ai" if r["kind"] in LLM_KINDS else "fast"]
+        if r["status"] == "queued":
+            lane["waiting"] += 1
+            age = age_minutes(r["created_at"])
+            lane["oldest"] = max(lane["oldest"] or 0, age or 0)
+        else:
+            lane["running"] += 1
+            if r.get("lease_until") and r["lease_until"] < now:
+                stuck.append(r)
+    return {"lanes": lanes, "expired": len(stuck)}
 
 
 def delay_llm_tasks(until_iso: str) -> None:
@@ -439,3 +626,33 @@ def kv_claim_stamp(k: str, cooldown_minutes: float) -> bool:
             return False
         kv_set(k, now_iso())
         return True
+
+
+def reserve(amount: float, cap: float, spent_since: str, expires_at: str, purpose: str = "") -> int | None:
+    """Hold `amount` of today's spending cap for a call in progress, atomically: spent + live holds + amount must
+    stay within `cap`. Returns the hold's id, or None when it would not fit."""
+    with _write_lock:
+        c = conn()
+        if c.in_transaction:
+            c.commit()
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            now = now_iso()
+            spent = c.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM llm_calls WHERE ts>=?", (spent_since,)).fetchone()[0]
+            held = c.execute("SELECT COALESCE(SUM(amount_usd), 0) FROM ai_reservations WHERE expires_at>?", (now,)).fetchone()[0]
+            if spent + held + amount > cap + 1e-12:
+                c.execute("ROLLBACK")
+                return None
+            cur = c.execute("INSERT INTO ai_reservations (purpose, amount_usd, created_at, expires_at) VALUES (?,?,?,?)",
+                            (purpose, amount, now, expires_at))
+            c.execute("DELETE FROM ai_reservations WHERE expires_at<=?", (now,))
+            c.execute("COMMIT")
+            return cur.lastrowid
+        except Exception:
+            c.execute("ROLLBACK")
+            raise
+
+
+def release(hold_id: int | None) -> None:
+    if hold_id:
+        x("DELETE FROM ai_reservations WHERE id=?", (hold_id,))

@@ -25,7 +25,21 @@
   .tabs a .ico { width: 23px; height: 23px; }
   .tabs a.on .ico .a { opacity: .6; }
 }
-@media (min-width: 641px) and (max-width: 900px) { .top nav a span { display: none; } }
+/* Between phone and desktop the labels stay (sighted and screen-reader users both need them); the icons give
+   way instead, and the links tighten up. */
+@media (min-width: 641px) and (max-width: 900px) {
+  .top nav { gap: .2rem; }
+  .top nav a { padding: .35rem .45rem; }
+  .top nav a .ico { display: none; }
+}
+.skiplink { position: absolute; left: .5rem; top: -3rem; z-index: 50; padding: .5rem .8rem; border-radius: .5rem;
+  background: var(--ink, #111); color: var(--paper, #fff); text-decoration: none; }
+.skiplink:focus { top: .5rem; }
+main:focus { outline: none; }
+.updates { position: sticky; top: .5rem; z-index: 20; display: flex; gap: .6rem; align-items: center; justify-content: center;
+  margin: .5rem auto; padding: .45rem .8rem; border-radius: 999px; width: fit-content;
+  background: var(--card, rgba(127,127,127,.15)); box-shadow: 0 2px 10px rgba(0,0,0,.15); }
+.queuebar { margin: .5rem 0 0; }
 
 /* ---- page header ---- */
 .phead { display: flex; align-items: flex-start; gap: .9rem; margin: .75rem 0 .9rem; flex-wrap: wrap; }
@@ -403,3 +417,6 @@ body[data-motion="0"] .lg-dot::after { animation: none; opacity: 0; }
   .wiz-rail a { white-space: nowrap; padding: .35rem .6rem .35rem .4rem; font-size: .86rem; }
   .wiz-row { flex-wrap: wrap; gap: .4rem; }
 }
+
+/* View links (Jobs, Applications) are few: wrap them on narrow screens instead of scrolling them out of sight. */
+.seg:has(> a.segl) { flex-wrap: wrap; overflow-x: visible; -webkit-mask-image: none; mask-image: none; }

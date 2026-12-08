@@ -11,9 +11,9 @@ import re
 import time
 from datetime import date, datetime, time as dtime, timedelta
 
-from . import db, timefmt
+from . import db, notify, timefmt
 from .config import Config
-from .util import UTC, clip, dumps, now, parse_dt
+from .util import UTC, clip, dumps, humanize_minutes, now, parse_dt
 
 log = logging.getLogger(__name__)
 
@@ -337,13 +337,20 @@ def boards(cfg: Config) -> list[dict]:
 
 # ---- activity ------------------------------------------------------------------------------------
 
+# "sent" means ntfy accepted the message; whether the phone showed it is not something Headstart can see.
+PUSH_TEXT = {"sent": "Push accepted by ntfy", "queued": "Push queued", "retrying": "Push retrying",
+             "failed": "Push failed", "disabled": "Push not sent (phone notifications off)"}
+
 EVENT_TEXT = {
     "discovered": "Found a matching role", "scored": "Scored", "pushed": "Pushed to your phone", "drafted": "Drafted the packet",
-    "verified": "Checked the facts", "rendered": "Built the files", "prefilled": "Prefilled the form",
-    "confirmed": "You confirmed a line", "confirmed_applied": "Application confirmed", "answers_drafted": "Drafted form answers",
+    "verified": "Checked the facts", "rendered": "Built the files", "prefilled": "Prefill session",
+    "prefill_blocked": "Prefill stopped before typing", "prefill_nothing": "Prefill filled nothing",
+    "prefill_refused": "Prefill refused", "prefill_error": "Prefill could not run",
+    "confirmation_suggested": "Site appeared to confirm (yours to confirm)", "answers_used": "You recorded answers used",
+    "recovered": "Picked up again after a restart", "confirmed": "You confirmed a line", "confirmed_applied": "You confirmed you submitted", "answers_drafted": "Drafted form answers",
     "rebucketed": "Re-sorted", "posting_closed": "Posting taken down", "error": "Step failed",
     "status:filtered": "Filtered out", "status:low_fit": "Marked low fit", "status:ready": "Packet ready",
-    "status:approved": "You approved it", "status:filled": "Form filled", "status:applied": "Applied",
+    "status:approved": "You approved it", "status:filled": "Prefill opened", "status:applied": "Applied",
     "status:skipped": "Skipped", "status:closed": "Closed", "status:new": "Back in the queue",
 }
 
@@ -360,8 +367,9 @@ def activity(log_entries: list[dict], days: float = 7, limit: int = 400) -> list
                       "sub": " — ".join(x for x in (who, clip(e["detail"] or "", 140)) if x),
                       "href": f"/job/{e['job_id']}" if e["job_id"] else ""})
     for n in db.q("SELECT * FROM notifications WHERE ts>=? ORDER BY id DESC LIMIT ?", (since, limit)):
-        items.append({"at": _local(n["ts"]), "group": "push", "bad": not n["delivered"],
-                      "text": ("Push sent" if n["delivered"] else "Push failed") + f" ({n['kind'] or 'note'})",
+        state = n.get("state") or ("sent" if n["delivered"] else "failed")      # rows from before the outbox
+        items.append({"at": _local(n["ts"]), "group": "push", "bad": state in ("failed", "disabled"),
+                      "text": PUSH_TEXT.get(state, "Push") + f" ({n['kind'] or 'note'})",
                       "sub": " — ".join(x for x in (n["title"], clip((n["error"] if not n["delivered"] else n["message"]) or "", 140)) if x),
                       "href": f"/job/{n['job_id']}" if n["job_id"] else ""})
     for c in db.q("SELECT c.*, j.company, j.title FROM llm_calls c LEFT JOIN jobs j ON j.id=c.job_id WHERE c.ts>=? "
@@ -417,7 +425,8 @@ def problems(log_entries: list[dict], days: float = 7) -> list[dict]:
         if not in_log(at, c["error"]):
             out.append({"at": at, "level": "warn", "source": "AI call", "why": "", "where": "", "trace": "",
                         "text": f"{c['purpose']} ({c['model']})" + (f" for {c['company']}" if c["company"] else "") + f": {c['error'] or 'failed'}"})
-    for n in db.q("SELECT * FROM notifications WHERE delivered=0 AND ts>=?", (since,)):
+    for n in db.q("SELECT * FROM notifications WHERE delivered=0 AND COALESCE(state,'failed') IN ('failed','disabled') "
+                  "AND ts>=?", (since,)):
         out.append({"at": _local(n["ts"]), "level": "bad", "source": "push", "why": "", "where": "", "trace": "",
                     "text": f"Push not delivered ({n['title']}): {n['error'] or 'no reason given'}"})
     for t in db.q("SELECT t.*, j.company FROM tasks t LEFT JOIN jobs j ON j.id=t.job_id WHERE t.status='failed' AND t.finished_at>=?", (since,)):
@@ -522,15 +531,21 @@ def health(cfg: Config, board_rows: list[dict], gaps: list[dict], since: datetim
         checks.append(({True: "ok", False: "warn", None: "note"}[ok], name, " ".join(str(detail).split())))
 
     day = (now() - timedelta(days=1)).isoformat(timespec="seconds")
-    p = db.q1("SELECT COUNT(*) n, SUM(delivered=0) bad FROM notifications WHERE ts>=?", (day,))
-    last_push = db.scalar("SELECT MAX(ts) FROM notifications WHERE delivered=1")
+    p = db.q1("SELECT COUNT(*) n, SUM(delivered=0 AND COALESCE(state,'failed')='failed') bad FROM notifications "
+              "WHERE ts>=? AND COALESCE(state,'')<>'disabled'", (day,))
+    last_push = db.scalar("SELECT MAX(COALESCE(sent_at, ts)) FROM notifications WHERE delivered=1")
+    box = notify.outbox_health()
     if not cfg["notify"]["ntfy"].get("topic"):
         checks.append(("warn", "Phone pushes", "no ntfy topic is set, so nothing reaches your phone"))
     elif p["bad"]:
-        checks.append(("warn", "Phone pushes", f"{p['bad']} of {p['n']} pushes in the last 24 hours were not delivered"))
+        checks.append(("warn", "Phone pushes", f"{p['bad']} of {p['n']} pushes in the last 24 hours were not delivered"
+                       + (f" (latest: {box['last_failure']['last_error']})" if box["last_failure"] else "")))
+    elif box["waiting"] and (box["oldest_minutes"] or 0) >= 10:
+        checks.append(("warn", "Phone pushes", f"{_plural(box['waiting'], 'push', 'pushes')} waiting to send, the oldest "
+                       f"for {humanize_minutes(box['oldest_minutes'])}; ntfy is not accepting them yet"))
     else:
         checks.append(("ok" if last_push else "note", "Phone pushes",
-                       (f"{_plural(p['n'], 'push', 'pushes')} in the last 24 hours, all delivered; " if p["n"] else "none needed in the last 24 hours; ")
+                       (f"{_plural(p['n'], 'push', 'pushes')} in the last 24 hours, all accepted by ntfy; " if p["n"] else "none needed in the last 24 hours; ")
                        + (f"last one {stamp(last_push, seconds=False)}" if last_push else "none sent yet")))
 
     recent = [x for x in probs if x["recent"] and x["source"] not in ("AI call", "push", "task")]

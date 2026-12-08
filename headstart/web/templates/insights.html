@@ -90,12 +90,24 @@
   <section class="pane" data-pane="ai">
   <div class="grid2">
     <div class="card"><h3>AI use, last 7 days</h3>
-      {% if calls_today is not none %}<p class="sub">{{ calls_today }} of {{ daily_limit }} calls used today. {% if ai_kind() == "plan" %}Calls run on your {{ ai_name() }} subscription; a dollar figure, where shown, is what they would cost at API prices.{% elif ai_kind() == "api" %}Dollar figures use the prices under Setup → AI connection.{% elif ai_kind() == "local" %}Calls run on this computer at no charge.{% endif %}</p>{% endif %}
+      {% if calls_today is not none %}<p class="sub">{{ calls_today }} of {{ daily_limit }} calls used today. {% if ai_kind() == "plan" %}Calls run on your {{ ai_name() }} subscription; a dollar figure, where shown, is an estimate of what they would cost at API prices.{% elif ai_kind() == "api" %}Dollar figures use the prices under Setup → AI connection.{% elif ai_kind() == "local" %}Calls run on this computer at no charge.{% endif %}</p>{% endif %}
       <div class="scroll"><table>
-        <tr><th>Task</th><th class="num">Calls</th><th class="num">Failed</th><th class="num">Avg s</th><th class="num">API value</th></tr>
-        {% for r in llm %}<tr><td>{{ r.purpose }}</td><td class="num">{{ r.n }}</td><td class="num">{{ r.n - (r.ok or 0) }}</td><td class="num">{{ ((r.ms or 0) / 1000)|round(1) }}</td><td class="num">${{ "%.2f"|format(r.cost or 0) }}</td></tr>
-        {% else %}<tr><td colspan="5" class="dim">No calls yet.</td></tr>{% endfor %}
+        <caption class="sr-only">AI calls by task over the last seven days</caption>
+        <tr><th scope="col">Task</th><th scope="col" class="num">Calls</th><th scope="col" class="num">Requests</th><th scope="col" class="num">Failed</th><th scope="col" class="num">p50 / p90 s</th><th scope="col" class="num">Cost</th></tr>
+        {% for r in llm %}<tr><td>{{ r.purpose }}</td><td class="num">{{ r.calls }}</td>
+          <td class="num">{{ r.attempts }}{% if r.repairs %} <small class="dim">({{ r.repairs }} repair{{ "s" if r.repairs != 1 }})</small>{% endif %}</td>
+          <td class="num">{{ r.failed }}{% if r.failures %} <small class="dim">{% for k, n in r.failures.items() %}{{ k }} {{ n }}{{ ", " if not loop.last }}{% endfor %}</small>{% endif %}</td>
+          <td class="num">{{ ((r.p50 or 0) / 1000)|round(1) }} / {{ ((r.p90 or 0) / 1000)|round(1) }}</td>
+          <td class="num">{% if r.cost is none %}–{% else %}{{ "≈" if r.estimate }}${{ "%.2f"|format(r.cost) }}{% endif %}</td></tr>
+        {% else %}<tr><td colspan="6" class="dim">No calls yet.</td></tr>{% endfor %}
       </table></div>
+      <p class="sub small">A call is one task (score, draft, check); requests include schema repairs and retries. ≈ marks an estimate.</p>
+    </div>
+    <div class="card" id="budget"><h3>Today's AI limits</h3>
+      <p>{{ budget.calls }} of {{ budget.call_limit }} calls{% if budget.cap %} · ${{ "%.2f"|format(budget.spent) }} of ${{ "%.2f"|format(budget.cap) }} spent{% if budget.held %}, ${{ "%.2f"|format(budget.held) }} held for calls in progress{% endif %}{% endif %}.</p>
+      {% if budget.kind_text %}<p class="sub">The spending cap is {{ budget.kind_text }}.</p>{% endif %}
+      {% if budget.paused_until %}<p class="alert warn" role="status">Paused by a usage limit until {{ budget.paused_until|localtime }}.</p>{% endif %}
+      <p class="sub">Limits reset at {{ budget.resets_at|localtime }}. {{ budget.resume }} A provider's own limit is retried every 30 minutes.</p>
     </div>
     <div class="card"><h3>Pushes, last 7 days</h3>
       <div class="kpis" style="margin:0">{% for p in pushes %}<div class="kpi"><span class="kv2">{{ p.ok or 0 }}</span><span class="kl">{{ p.kind }}{% if p.n != (p.ok or 0) %} ({{ p.n - (p.ok or 0) }} failed){% endif %}</span></div>{% else %}<p class="sub">None yet.</p>{% endfor %}</div>

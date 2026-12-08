@@ -1,0 +1,47 @@
+{
+  "environment": {
+    "python": "3.12.16",
+    "machine": "arm64",
+    "system": "macOS-27.2.1-arm64-arm-64bit",
+    "headstart": "0.4.0",
+    "playwright": "1.65.3"
+  },
+  "dataset": {
+    "jobs": 5815,
+    "events": 642,
+    "packets": 15
+  },
+  "runs": 8,
+  "page_ms": {
+    "/today": {
+      "cold": 48.9,
+      "warm_p50": 5.0,
+      "warm_p90": 5.8,
+      "html_kb": 20
+    },
+    "/jobs": {
+      "cold": 13.4,
+      "warm_p50": 5.6,
+      "warm_p90": 5.8,
+      "html_kb": 33
+    },
+    "/": {
+      "cold": 11.1,
+      "warm_p50": 4.5,
+      "warm_p90": 5.6,
+      "html_kb": 24
+    },
+    "/applications": {
+      "cold": 4.4,
+      "warm_p50": 2.1,
+      "warm_p90": 2.1,
+      "html_kb": 11
+    },
+    "/jobs?view=archived": {
+      "cold": 28.2,
+      "warm_p50": 13.6,
+      "warm_p90": 13.6,
+      "html_kb": 149
+    }
+  }
+}

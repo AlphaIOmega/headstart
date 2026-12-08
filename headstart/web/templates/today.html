@@ -4,25 +4,37 @@
 {% block title %}Today · {{ app_name() }}{% endblock %}
 {% block main_class %}wide{% endblock %}
 {% block content %}
-{% set pct = [100, (goal.done / (goal.goal or 1) * 100)|round|int]|min %}
 {% set act = ready|length + submit|length %}
 {% set soon = interviews|length + followups|length %}
-<section class="hero">
-  <div class="ring" role="img" aria-label="{{ goal.done }} of {{ goal.goal }} applications today">
-    <svg viewBox="0 0 100 100"><circle class="track" cx="50" cy="50" r="42" fill="none" stroke-width="10"/>
-      <circle class="prog" cx="50" cy="50" r="42" fill="none" stroke-width="10" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="{{ 263.9 * (1 - pct / 100) }}"/></svg>
-    <div class="rl"><span><b>{{ goal.done }}/{{ goal.goal }}</b><small>today</small></span></div>
-  </div>
-  <div>
-    <h1>{% if nothing %}All clear{% elif act %}{{ act }} thing{{ "s" if act != 1 }} to act on{% else %}Nothing to submit right now{% endif %}</h1>
-    <p class="sub" style="margin:0">{% if goal.streak %}{{ goal.streak }}-day streak · {% endif %}{{ goal.week }} application{{ "s" if goal.week != 1 }} this week{% if replies %} · {{ replies|length }} repl{{ "ies" if replies|length != 1 else "y" }} to confirm{% endif %}</p>
-    <div>
-      {% for i in interviews[:2] %}<a class="nextup" href="/job/{{ i.job_id }}/prep">{{ ic.i("interviews", 18) }}{{ i.company }} · {{ i.when }}</a>{% endfor %}
-      {% if ready %}<a class="nextup" href="/today/review">{{ ic.i("flame", 18) }}Review packets one by one</a>{% endif %}
-    </div>
-  </div>
+{% set a0 = actions[0] if actions else none %}
+<div data-list="/today">
+<section class="nextaction" aria-labelledby="next-h">
+  {% if a0 %}
+  <p class="eyebrow">Next</p>
+  <h1 id="next-h">{{ a0.heading }}</h1>
+  <p class="sub">{{ a0.detail }}</p>
+  <p class="actions"><a class="btn" href="{{ a0.href }}">{{ a0.action }}</a><a class="btn ghost" href="/jobs">See all jobs</a></p>
+  <p class="why small">Why this first: {{ a0.why }}</p>
+  {% else %}
+  <p class="eyebrow">Today</p>
+  <h1 id="next-h">Nothing needs you right now</h1>
+  <p class="sub">{% if push_on %}New matches are pushed to your phone when Headstart finds them.{% else %}New matches appear in Jobs when Headstart finds them.{% endif %}</p>
+  <p class="actions"><a class="btn" href="/jobs">See all jobs</a><a class="btn ghost" href="/sources#add">Add a job</a></p>
+  {% endif %}
 </section>
+{% if status %}<div class="alert {{ status.level }} inline-status" role="status">{{ status.text }} <a href="{{ status.href }}">{{ status.action }}</a></div>{% endif %}
 
+{% if actions|length > 1 %}
+<section aria-labelledby="queue-h" class="shortqueue">
+  <h2 id="queue-h">Then</h2>
+  <ol class="queue">{% for a in actions[1:6] %}
+    <li><a href="{{ a.href }}"><span class="q-h">{{ a.heading }}</span><span class="q-d sub">{{ a.detail }}</span></a><span class="q-a">{{ a.action }}</span></li>{% endfor %}
+  </ol>
+  {% if actions|length > 6 %}<p class="sub small"><a href="#everything">{{ actions|length - 6 }} more below</a></p>{% endif %}
+</section>
+{% endif %}
+
+<h2 id="everything" class="sub-h">Everything waiting</h2>
 <div class="tabset lanes" id="today">
   <nav class="seg" aria-label="Today">
     <button data-tab="act" data-count="{{ act }}">{{ ic.i("flame", 17) }}Act now{% if act %}<span class="badge hot">{{ act }}</span>{% endif %}</button>
@@ -34,9 +46,9 @@
     <h2 class="lane-h">{{ ic.tile("flame", 20) }}Act now{% if act %}<span class="badge hot">{{ act }}</span>{% endif %}</h2>
     {% if ready %}<p class="sub" style="margin:.1rem 0 .5rem">Ready to review, most urgent first</p>
     <div class="board">{% for j in ready %}{{ m.row(j, ((j.blocking ~ " line" ~ ("s" if j.blocking != 1 else "") ~ " to check") if j.blocking else "packet ready"), "bad" if j.blocking else "go") }}{% endfor %}</div>{% endif %}
-    {% if submit %}<p class="sub" style="margin:.8rem 0 .5rem">Approved, submit these</p>
-    <div class="board">{% for j in submit %}{{ m.row(j, "form prefilled, submit it" if j.status == "filled" else "open the apply kit", "go", "/job/" ~ j.id ~ "/apply") }}{% endfor %}</div>{% endif %}
-    {% if not act %}<div class="board"><div class="empty">Nothing to act on. New roles push to your phone the moment they post.</div></div>{% endif %}
+    {% if submit %}<p class="sub" style="margin:.8rem 0 .5rem">Approved, waiting for you to submit</p>
+    <div class="board">{% for j in submit %}{{ m.row(j, j.row_state, j.row_class, j.row_href) }}{% endfor %}</div>{% endif %}
+    {% if not act %}<div class="board"><div class="empty">Nothing to act on right now.{% if push_on %} New matches are pushed to your phone when Headstart finds them.{% else %} New matches appear here when Headstart finds them.{% endif %} <a href="/jobs">See all jobs</a></div></div>{% endif %}
   </section>
 
   <section class="pane" data-pane="soon">
@@ -75,5 +87,15 @@
     {% if not scored and not replies and not careers_due %}<div class="empty">No replies to confirm and nothing waiting for a draft.</div>{% endif %}
     </div>
   </section>
+</div>
+<section class="goalline sub small" aria-label="Your pace">{{ goal.done }} of {{ goal.goal }} applications today{% if goal.streak %} · {{ goal.streak }}-day streak{% endif %} · {{ goal.week }} this week</section>
+{% if not push_on or not radar_on or status %}
+<section class="optional-next" aria-labelledby="opt-h"><h2 id="opt-h" class="sub-h">Optional, when you want them</h2>
+  <ul class="plain">
+    {% if status and status.href == "/setup/ai" %}<li><a href="/setup/you">Prepare applications</a>: bring in your resume, check its facts and connect an AI to draft packets.</li>{% endif %}
+    {% if not push_on %}<li><a href="/setup/phone">Phone pushes</a>: hear about a matching role the minute it appears.</li>{% endif %}
+    {% if not radar_on %}<li><a href="/setup/extras">Reply watch</a>: spot employer replies in your mailbox (read only).</li>{% endif %}
+  </ul></section>
+{% endif %}
 </div>
 {% endblock %}

@@ -7,15 +7,18 @@
 {% block main_class %}wide{% endblock %}
 {% block content %}
 {% if not setup_done() %}<div class="alert warn" role="status">This is the sample packet from Setup's trial run. Look around, then <a href="/setup/finish"><b>go back to setup</b></a> to finish.</div>{% endif %}
-{% set ts = job.fresh_at or job.posted_at or job.first_seen_at %}
+{% set sn = seen(job) %}{% set ts = sn.ts %}
 {% set editable = packet and is_latest and job.status in ("ready", "new", "low_fit", "approved", "filled") %}
 {% set tracking_on = job.status in ("applied", "approved", "filled") %}
 {% set default_tab = "packet" if (packet and job.status in ("ready", "new", "low_fit")) else ("track" if tracking_on else ("packet" if packet else "overview")) %}
-<div data-job="{{ job.id }}" data-working="{{ 1 if working else 0 }}"
-     data-state="{{ job.status }}|{{ job.stage or 'null' }}|{{ packets[0].version if packets else 0 }}|{{ (packets[0].answers or {})|length if packets else 0 }}"></div>
+<div data-job="{{ job.id }}" data-working="{{ 1 if working else 0 }}" data-packet="{{ packet.id if packet and is_latest else '' }}"
+     data-state="{{ job.status }}|{{ job.stage or 'null' }}|{{ packets[0].version if packets else 0 }}|{{ (packets[0].answers or {})|length if packets else 0 }}|{{ prefill_mark(job.id) }}"></div>
+{% if notice %}<div class="alert bad" role="alert">{{ notice }}</div>{% endif %}
+{% if origin and not in_queue %}<a class="backlink sub" href="{{ origin }}" data-back="{{ origin }}">← {{ back_label }}</a>{% endif %}
+{% if in_queue %}<nav class="queuebar sub" aria-label="Review queue"><a href="/today/review">← Review queue</a>{% if queue_next %} · <a href="/job/{{ queue_next.id }}?queue=review#job">Next packet: {{ queue_next.title }}, {{ queue_next.company }} →</a>{% else %} · last packet in the queue{% endif %}</nav>{% endif %}
 
 <div class="jobbar">
-  <div><span class="clock {{ ts|age_class }}" data-ts="{{ ts }}">{{ ts|clock }}</span></div>
+  <div><span class="clock {{ ts|age_class }}" data-ts="{{ ts }}" title="{{ sn.verb }} {{ ts|ago }}" aria-label="{{ sn.verb }} {{ ts|ago }}">{{ ts|clock }}</span></div>
   <div>
     <h1>{{ job.title }}</h1>
     <div class="sub">{% if card %}<a href="/company/{{ card.key|urlencode }}">{{ job.company }}</a>{% else %}{{ job.company }}{% endif %} · {{ job.location or "location not stated" }}{% if job.comp_max %} · {{ job.comp_min|money }}–{{ job.comp_max|money }}{% elif job.comp %} · {{ job.comp }}{% endif %}</div>
@@ -28,9 +31,9 @@
     {% if job.status == "new" and job.stage %}{{ STAGE_TEXT.get(job.stage, job.stage)|capitalize }}{% if working %}…{% endif %}
     {% elif job.status == "low_fit" %}Low fit{% if job.skip_reason %}: {{ job.skip_reason }}{% endif %}
     {% elif job.status in ("skipped", "filtered", "closed") %}{{ job.status|capitalize }}{% if job.skip_reason %}: {{ job.skip_reason }}{% endif %}
-    {% elif job.status == "applied" %}Applied {{ job.applied_at|clock }} ago{% if job.outcome %} · {{ job.outcome|replace("_", " ") }}{% endif %}
+    {% elif job.status == "applied" %}Applied {{ job.applied_at|ago }}{% if job.outcome %} · {{ job.outcome|replace("_", " ") }}{% endif %}
     {% else %}{{ job.status|capitalize }}{% endif %}</span>
-  <span class="pill">{{ ic.i("clock", 15) }}posted {{ ts|clock }} ago</span>
+  <span class="pill">{{ ic.i("clock", 15) }}{{ sn.verb }} {{ ts|ago }}</span>
   {% if job.tier == "adjacent" %}<span class="pill">adjacent role</span>{% endif %}
   {% if repost %}<a class="pill" href="/job/{{ repost.id }}">reposted</a>{% endif %}
   {% if packet and packet.variant %}<span class="pill">{{ packet.variant }} variant</span>{% endif %}
@@ -39,7 +42,7 @@
 
 <div class="actions">
   {% if job.url %}<a class="btn ghost" href="{{ job.url }}" target="_blank" rel="noopener">Open posting</a>{% endif %}
-  {% if job.status in ("approved", "filled", "applied") %}<a class="btn" href="/job/{{ job.id }}/apply">Apply kit</a>{% endif %}
+  {% if job.status in ("approved", "filled", "applied") %}<a class="btn{{ ' ghost' if appr.kind != 'current' and job.status != 'applied' }}" href="/job/{{ job.id }}/apply">Apply kit</a>{% endif %}
   {% if job.status in ("approved", "filled", "applied") or interviews %}<a class="btn ghost" href="/job/{{ job.id }}/prep">{{ ic.i("interviews", 17) }} Prep{% if interviews %} ({{ interviews|length }}){% endif %}</a>{% endif %}
   {% if not packet and not working and job.status not in ("applied", "closed") %}
     <form method="post" action="/job/{{ job.id }}/draft"><button class="btn" type="submit">Draft a packet</button></form>
@@ -47,12 +50,45 @@
   {% if job.stage == "error" or job.status in ("filtered", "skipped", "low_fit") or (job.fit_score is none and not working) %}
     <form method="post" action="/job/{{ job.id }}/rescore"><button class="btn ghost" type="submit">{{ "Retry" if job.stage == "error" else "Score it again" }}</button></form>
   {% endif %}
-  {% if job.status in ("new", "ready", "low_fit") %}<button class="btn ghost" type="button" data-toggle="skipform">Skip</button>{% endif %}
+  {% if job.status in ("new", "ready", "approved", "filled") and not job.archived_at %}
+    <form method="post" action="/job/{{ job.id }}/save"><input type="hidden" name="on" value="{{ 0 if job.saved_at else 1 }}"><input type="hidden" name="back" value="/job/{{ job.id }}{{ '?from=' ~ origin|urlencode if origin }}"><button class="btn ghost" type="submit">{{ "Saved ✓" if job.saved_at else "Save" }}</button></form>
+  {% endif %}
+  {% if job.status in ("new", "ready", "low_fit") %}<button class="btn ghost" type="button" data-toggle="skipform" aria-controls="skipform">Skip</button>{% endif %}
+  {% if job.archived_at or job.status == "skipped" %}<form method="post" action="/job/{{ job.id }}/restore"><input type="hidden" name="back" value="/job/{{ job.id }}"><button class="btn ghost" type="submit">Put back</button></form>
+  {% elif job.status in ("new", "ready", "low_fit", "approved", "filled") %}<form method="post" action="/job/{{ job.id }}/archive"><input type="hidden" name="back" value="{{ origin or '/jobs' }}"><button class="btn ghost" type="submit">Archive</button></form>{% endif %}
 </div>
+{% if job.status in ("new", "ready", "low_fit", "skipped", "closed") %}
+<details class="snoozebox"><summary class="sub">I applied on my own</summary>
+  <form method="post" action="/job/{{ job.id }}/submitted" class="inline" data-confirm="Record that you applied to this role yourself?">
+    <input type="hidden" name="own" value="1">
+    <label for="applied-on">Date you applied</label> <input id="applied-on" type="date" name="applied_on" max="{{ today_local }}" value="{{ today_local }}">
+    <button class="btn small ghost">Record it</button></form>
+  <p class="sub small">It moves to Applications with a follow-up reminder. Nothing is sent anywhere.</p>
+</details>
+{% endif %}
+{% if job.status in ("new", "ready", "approved", "filled") and not job.archived_at %}
+<details class="snoozebox"><summary class="sub">{% if job.snooze_until and job.snooze_until > now_iso() %}Snoozed until {{ local_date(job.snooze_until) }}{% else %}Snooze until a date{% endif %}</summary>
+  <form method="post" action="/job/{{ job.id }}/snooze" class="inline"><input type="hidden" name="back" value="/job/{{ job.id }}">
+    <label for="snooze-until">Hide from Jobs until</label> <input id="snooze-until" type="date" name="until" min="{{ tomorrow }}" required> <button class="btn small">Snooze</button></form>
+  {% if job.snooze_until and job.snooze_until > now_iso() %}<form method="post" action="/job/{{ job.id }}/snooze"><input type="hidden" name="back" value="/job/{{ job.id }}"><input type="hidden" name="until" value=""><button class="btn small ghost">Wake it now</button></form>{% endif %}
+</details>
+{% endif %}
 <form id="skipform" method="post" action="/job/{{ job.id }}/skip" hidden class="card">
-  <label for="reason">Why skip it? (optional; shapes nothing yet, but it is recorded)</label>
+  <input type="hidden" name="job_id" value="{{ job.id }}">
+  <fieldset class="plain"><legend>Why skip it? (optional)</legend>
+    {% for k, label in skip_reasons.items() %}<label class="check"><input type="radio" name="reason_kind" value="{{ k }}"> {{ label }}</label>{% endfor %}
+  </fieldset>
+  <label for="reason">In your words (optional)</label>
   <input id="reason" type="text" name="reason" placeholder="too senior, quota-carrying, wrong domain…">
-  <div class="actions"><button class="btn small" type="submit">Skip this role</button></div>
+  <input type="hidden" name="back" value="{{ '/today/review' if in_queue else (origin or '/jobs') }}">
+  <div class="actions"><button class="btn small" type="submit">Skip this job</button></div>
+  <p class="sub small">Skipping changes nothing about your search. You can put it back from Jobs → Archived.</p>
+  {% if proposals %}
+  <div class="proposals"><h3>Change my search (a separate choice)</h3>
+    {% for pr in proposals %}<p>{{ pr.text }}</p>
+    <button class="btn small ghost" type="submit" formaction="/search/change" name="key" value="{{ pr.key }}">Make this change</button>{% endfor %}
+    <p class="sub small">Nothing changes until you press it. Undo it in Settings → What you want.</p></div>
+  {% endif %}
 </form>
 
 <div class="tabset" id="job" data-default="{{ default_tab }}">
@@ -66,6 +102,13 @@
   </nav>
 
   <section class="pane" data-pane="overview">
+  {% for d in dups %}
+  <div class="alert warn" role="note"><b>This may be the same role as <a href="/job/{{ d.id }}">{{ d.title }} at {{ d.company }}</a></b> ({{ d.status|replace("_", " ") }}, seen {{ d.first_seen_at|ago }}). Nothing is merged unless you choose.
+    <div class="actions">
+      <form method="post" action="/job/{{ job.id }}/duplicate/{{ d.id }}"><input type="hidden" name="choice" value="keep_other"><button class="btn small ghost">Keep that one, archive this</button></form>
+      <form method="post" action="/job/{{ job.id }}/duplicate/{{ d.id }}"><input type="hidden" name="choice" value="different"><button class="btn small ghost">They are different roles</button></form>
+    </div></div>
+  {% endfor %}
   <div class="grid2">
   {% if fit %}
   <div class="card">
@@ -73,6 +116,7 @@
     <p class="sub">fit score · hiring at {{ fit.level }} level</p>
     <p>{{ fit.summary }}</p>
     {% if fit.angle %}<p class="sub"><b>How to position:</b> {{ fit.angle }}</p>{% endif %}
+    {% include "_why.html" %}
     <details class="fold wide-open" style="margin:0">
       <summary style="margin:.5rem 0 0">Requirements, gaps and reasons to hesitate</summary>
       {% if fit.must_haves %}
@@ -122,8 +166,13 @@
   {% endif %}
   {% if packet.feedback %}<p class="sub">Drafted with your notes: “{{ packet.feedback }}”</p>{% endif %}
   {% if packet.variant or packets|length > 1 %}<p class="sub">{% if packet.variant %}Started from your <b>{{ packet.variant }}</b> variant. {% endif %}{% if packets|length > 1 %}<a href="/job/{{ job.id }}/diff">See what changed between versions</a>{% endif %}</p>{% endif %}
-  {% if not is_latest %}<div class="alert">This is an earlier version, shown read-only.</div>{% endif %}
+  {% if not is_latest %}<div class="alert">This is an earlier version, shown read-only. <a href="/job/{{ job.id }}?v={{ packets[0].version }}">Open version {{ packets[0].version }} (latest)</a></div>{% endif %}
+  {% if is_latest and appr.kind in ("stale", "legacy") and job.status not in ("applied", "closed") %}<div class="alert warn" role="status">{{ appr.message }}</div>{% endif %}
 
+  {% if is_latest and blockers %}
+  <nav class="alert warn blockers" aria-label="Lines to check before approval"><b>{{ blockers|length }} line{{ "s" if blockers|length != 1 }} to check before you can approve version {{ packet.version }}</b>
+    <ul class="plain">{% for b in blockers %}<li data-for="{{ b.key }}"><a href="#line-{{ b.key|replace(':', '-') }}">{{ b.label }}</a>: {{ b.message }}</li>{% endfor %}</ul></nav>
+  {% endif %}
   {% if is_latest and pv.unchecked %}
   <form method="post" action="/job/{{ job.id }}/recheck" style="margin-bottom:.5rem"><button class="btn small ghost">Run the fact check again</button></form>
   {% endif %}
@@ -162,22 +211,33 @@
     </form>
   </div>
   <div class="sticky-actions">
+    <p class="sub approvalline" style="margin:0 0 .35rem">
+      <span id="check-state">Fact check, version {{ packet.version }}: {% if pv.gate %}{{ pv.gate|join("; ") }}{% else %}passed{% endif %}</span>
+      · <span>Your approval: {% if appr.kind == "current" %}version {{ packet.version }} approved {{ appr.approved_at|ago }} (revision {{ short_rev(appr.revision) }}){% elif appr.kind == "stale" %}needed again{% else %}not given yet{% endif %}</span>
+    </p>
     <div class="actions" style="margin:0">
-      {% if job.status in ("ready", "new", "low_fit") %}
-      <form method="post" action="/job/{{ job.id }}/approve"><button id="approve" class="btn" type="submit" {{ "disabled" if pv.blocking }}>Approve packet</button></form>
+      {% if appr.kind != "current" %}
+      <form method="post" action="/job/{{ job.id }}/approve" id="approve-form">
+        <input type="hidden" name="packet_id" value="{{ packet.id }}">
+        <input type="hidden" name="revision" value="{{ appr.revision }}" id="approve-revision">
+        <button id="approve" class="btn" type="submit" {{ "disabled" if pv.gate }}>Approve version {{ packet.version }}</button>
+      </form>
+      {% else %}
+      <a class="btn" href="/job/{{ job.id }}/apply">Open the apply kit</a>
       {% endif %}
       <button class="btn ghost" type="button" data-toggle="regen">Regenerate with notes</button>
-      <small id="blocking-note">{% if pv.blocking %}{{ pv.blocking }} flagged line{{ "s" if pv.blocking != 1 }} to settle before approving{% endif %}</small>
+      <small id="blocking-note" aria-live="polite">{% if pv.gate and appr.kind != "current" %}Approve becomes available when the fact check passes.{% endif %}</small>
     </div>
   </div>
   {% endif %}
   </div>
   <aside>
-  <div class="actions">
-    <a class="btn small ghost" href="/job/{{ job.id }}/file/resume_pdf">Resume PDF</a>
-    <a class="btn small ghost" href="/job/{{ job.id }}/file/resume_docx">Resume DOCX</a>
-    <a class="btn small ghost" href="/job/{{ job.id }}/file/letter_pdf">Letter PDF</a>
-    <a class="btn small ghost" href="/job/{{ job.id }}/file/letter_docx">Letter DOCX</a>
+  <p class="sub" style="margin:0 0 .3rem">Files for version {{ packet.version }}{% if not is_latest %} (earlier version){% endif %}</p>
+  <div class="actions" style="margin-top:0">
+    <a class="btn small ghost" href="/job/{{ job.id }}/file/resume_pdf?v={{ packet.version }}">Resume PDF</a>
+    <a class="btn small ghost" href="/job/{{ job.id }}/file/resume_docx?v={{ packet.version }}">Resume DOCX</a>
+    <a class="btn small ghost" href="/job/{{ job.id }}/file/letter_pdf?v={{ packet.version }}">Letter PDF</a>
+    <a class="btn small ghost" href="/job/{{ job.id }}/file/letter_docx?v={{ packet.version }}">Letter DOCX</a>
   </div>
   {% if packet and packet.keywords %}
   <div class="card">
@@ -204,6 +264,41 @@
 
   {% if tracking_on %}
   <section class="pane" data-pane="track">
+{% set pend = emails|selectattr("status", "equalto", "pending")|list %}
+{% if pend %}
+<div class="card" id="reply">
+  <h3 style="margin-top:0">A reply to confirm</h3>
+  {% for r in pend %}
+  <div class="replybox">
+    <p class="sub small">{{ r.received_at[:10] }} · {{ r.sender }} · read by {{ "AI" if r.method == "ai" else "rules" }}, {{ ((r.confidence or 0) * 100)|round|int }}% sure</p>
+    <p>It looks like <b>{{ reply_kinds.get(r.kind, r.kind) }}</b>. Nothing changes until you choose.</p>
+    <blockquote class="q-post"><span class="sub small">The email</span> <i>{{ r.subject }}</i>{% if r.snippet %}<br>{{ r.snippet[:600] }}{% endif %}</blockquote>
+    <div class="actions">
+      <form method="post" action="/replies/{{ r.id }}/confirm"><input type="hidden" name="back" value="/job/{{ job.id }}#track"><button class="btn small">Confirm: {{ (r.proposed_outcome or r.kind)|replace("_", " ") }}</button></form>
+      <form method="post" action="/replies/{{ r.id }}/dismiss"><input type="hidden" name="back" value="/job/{{ job.id }}#track"><button class="btn small ghost">Dismiss</button></form>
+    </div>
+    <details><summary class="sub">Confirm a different outcome</summary>
+      <form method="post" action="/replies/{{ r.id }}/confirm" class="inline"><input type="hidden" name="back" value="/job/{{ job.id }}#track">
+        <label for="ro{{ r.id }}" class="sr-only">Outcome</label>
+        <select id="ro{{ r.id }}" name="outcome">{% for o in OUTCOMES %}<option value="{{ o }}" {{ "selected" if o == r.proposed_outcome }}>{{ o|replace("_", " ")|capitalize }}</option>{% endfor %}</select>
+        <button class="btn small ghost">Confirm this instead</button></form></details>
+    {% if other_apps %}<details><summary class="sub">Choose a different application</summary>
+      <form method="post" action="/replies/{{ r.id }}/reassign" class="inline"><input type="hidden" name="back" value="/job/{{ job.id }}#track">
+        <label for="ra{{ r.id }}" class="sr-only">Application</label>
+        <select id="ra{{ r.id }}" name="job_id">{% for a in other_apps %}<option value="{{ a.id }}">{{ a.company }} · {{ a.title }}</option>{% endfor %}</select>
+        <button class="btn small ghost">Move</button></form></details>{% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+  <div class="card timeline-card">
+    <h3 style="margin-top:0">Timeline</h3>
+    {% if tl.next %}<p class="sub small">Next</p><ol class="plain timeline next">{% for t in tl.next %}
+      <li><span class="when">{{ t.at|localtime if t.at else "" }}</span> {% if t.href %}<a href="{{ t.href }}">{{ t.what }}</a>{% else %}{{ t.what }}{% endif %}</li>{% endfor %}</ol>{% endif %}
+    <ol class="plain timeline" reversed>{% for t in tl.past|reverse %}
+      <li><span class="when">{{ t.at|localtime }}</span> {{ t.what }}{% if t.kind == "interview" %} · <a href="{{ t.href }}">{{ "Debrief saved" if t.debrief else "Write the debrief" }}</a>{% endif %}</li>{% endfor %}</ol>
+    <p class="sub small">Only what you did or confirmed is listed as fact. A site's confirmation page is not a submission until you confirm it.</p>
+  </div>
   <div class="grid2">
 {% if job.status == "applied" and not job.outcome %}
 <div class="card" id="followup">
@@ -215,7 +310,7 @@
     <div class="kv"><span class="k">Email</span><span class="v">{{ d.body }}</span><button class="btn small ghost" type="button" data-copy="">Copy</button></div>
     <div class="kv"><span class="k">LinkedIn note</span><span class="v">{{ d.linkedin_note }}</span><button class="btn small ghost" type="button" data-copy="">Copy</button></div>
     {% for f in fu.flags or [] %}<div class="flag warn">{{ f[0]|upper }}{{ f[1:] }}</div>{% endfor %}
-    <p class="sub">Drafted {{ fu.created_at|clock }} ago for follow-up {{ d.nth }}. You send it from your own email.</p>
+    <p class="sub">Drafted {{ fu.created_at|ago }} for follow-up {{ d.nth }}. You send it from your own email.</p>
   {% endif %}
   <div class="actions">
     <form method="post" action="/job/{{ job.id }}/followup/draft"><button class="btn small {{ 'ghost' if fu else '' }}">{{ "Draft again" if fu else "Draft a follow-up" }}</button></form>
@@ -227,7 +322,7 @@
 {% endif %}
 {% if job.status == "applied" %}
 <div class="card">
-  <h3 style="margin-top:0">Tracking{% if job.posting_closed_at %} <small>· the posting was taken down {{ job.posting_closed_at|clock }} ago</small>{% endif %}</h3>
+  <h3 style="margin-top:0">Tracking{% if job.posting_closed_at %} <small>· the posting was taken down {{ job.posting_closed_at|ago }}</small>{% endif %}</h3>
   <form method="post" action="/job/{{ job.id }}/outcome">
     <label for="outcome">Outcome</label>
     <select id="outcome" name="outcome">
@@ -244,14 +339,33 @@
 {% endif %}
 {% if job.status in ("applied", "approved", "filled") %}
 <details class="card" {{ "open" if job.outcome in ("screen", "interview") and not interviews }}><summary><b>Interviews</b>{% if interviews %} · {{ interviews|length }}{% endif %}</summary>
-  <ul class="plain">{% for i in interviews %}<li><a href="/job/{{ job.id }}/prep#iv{{ i.id }}">{{ KIND_TEXT.get(i.kind, "Interview") }}, {{ i.when }}</a></li>{% endfor %}</ul>
+  <ul class="plain">{% for i in interviews %}<li>{{ KIND_TEXT.get(i.kind, "Interview") }}, {{ i.when }} ·
+    <a href="/job/{{ job.id }}/prep#iv{{ i.id }}">{{ "Prep" if i.starts_at > now_iso() else ("Debrief (saved)" if i.debrief else "Write the debrief") }}</a></li>{% endfor %}</ul>
   {% include "_ivform.html" %}
 </details>
 {% endif %}
-{% if emails %}
+{% if offers or job.outcome == "offer" %}
+<div class="card" id="offer">
+  <h3 style="margin-top:0">Offer</h3>
+  {% set mine = offers|selectattr("job_id", "equalto", job.id)|list %}
+  {% if mine %}{% for o in mine %}
+    <p><b>${{ "{:,}".format(o.ongoing) }}</b> a year ongoing{% if o.signing %}, ${{ "{:,}".format(o.first_year) }} the first year{% endif %}{% if o.deadline %} · answer by {{ o.deadline }}{% endif %}</p>
+    <p class="sub small">Base ${{ "{:,}".format(o.base or 0) }}{% if o.variable %} + ${{ "{:,}".format(o.variable) }} variable{% endif %}{% if o.equity_year %} + ${{ "{:,}".format(o.equity_year) }} equity a year (an estimate){% endif %}.</p>
+    {% set others = offers|rejectattr("id", "equalto", o.id)|list %}
+    {% if others %}<table class="tbl small"><caption class="sub">Beside your other offers</caption><thead><tr><th scope="col">Employer</th><th scope="col">Ongoing</th><th scope="col">First year</th></tr></thead>
+      <tbody>{% for x in [o] + others %}<tr><td>{{ x.company }}</td><td>${{ "{:,}".format(x.ongoing) }}</td><td>${{ "{:,}".format(x.first_year) }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+    <p><a href="/pay/offer/{{ o.id }}?from=/job/{{ job.id }}">Open the full comparison</a></p>
+  {% endfor %}{% else %}
+    <p class="sub">Record the offer to compare it with your others and see a negotiation plan.</p>
+    <p><a class="btn small" href="/pay?job_id={{ job.id }}#offers">Record this offer</a></p>
+  {% endif %}
+</div>
+{% endif %}
+{% set done_r = emails|rejectattr("status", "equalto", "pending")|list %}
+{% if done_r %}
 <div class="card">
   <h3 style="margin-top:0">Replies</h3>
-  <ul class="plain">{% for e in emails %}<li>{{ e.received_at[:10] }} · {{ e.kind|replace("_", " ") }}{% if e.status == "pending" %} · <a href="/replies">confirm</a>{% endif %}<br><small class="dim">{{ e.subject }}</small></li>{% endfor %}</ul>
+  <ul class="plain">{% for e in done_r %}<li>{{ e.received_at|localtime }} · {{ reply_kinds.get(e.kind, e.kind|replace("_", " ")) }} · {{ "you confirmed it" if e.status == "confirmed" else "dismissed" }}<br><small class="dim">{{ e.subject }}</small></li>{% endfor %}</ul>
 </div>
 {% endif %}
   </div>

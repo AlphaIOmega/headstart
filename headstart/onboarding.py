@@ -39,6 +39,10 @@ STEPS = [("you", "You"), ("ai", "AI connection"), ("history", "Your history"), (
          ("phone", "Your phone"), ("extras", "Extras"), ("finish", "Try it")]
 STEP_KEYS = [k for k, _ in STEPS]
 MAX_UPLOAD = 15 * 1024 * 1024
+MAX_ARCHIVE = 200 * 1024 * 1024           # a LinkedIn export
+MAX_ENTRIES = 5000                        # entries in any .zip or .docx that is opened
+MAX_UNPACKED = 100 * 1024 * 1024          # what a .docx may expand to
+MAX_PAGES = 300
 TRIAL_URL = "https://example.com/headstart-trial"
 
 ANSWER_FIELDS = [
@@ -208,7 +212,9 @@ def ensure_basics(cfg: Config) -> list[str]:
     if not d.get("password"):
         changes.setdefault("dashboard", {})["password"] = secrets.token_urlsafe(12)
         made.append("dashboard password")
-    if "localhost" in str(d.get("public_url") or "localhost"):
+    from .security import remote_mode
+    if remote_mode(d) == "lan" and "localhost" in str(d.get("public_url") or "localhost"):
+        # links in pushes only lead somewhere when the dashboard is reachable; local-only keeps localhost
         from .cli import _lan_ip
         changes.setdefault("dashboard", {})["public_url"] = f"http://{_lan_ip()}:{d.get('port', 8765)}"
     if changes or not cfg.config_file.exists():
@@ -242,6 +248,19 @@ def linkedin_url(raw: str) -> str:
     return f"https://www.linkedin.com/in/{m.group(2)}"
 
 
+def _check_zip(name: str, data: bytes, unpacked: int) -> None:
+    """Refuse a .zip or .docx that would expand past `unpacked` bytes or holds too many entries (a zip bomb),
+    before anything is decompressed."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            infos = z.infolist()
+    except zipfile.BadZipFile:
+        raise Unreadable(f"{name} is damaged or is not the kind of file its name says. Save it again, or as a PDF.") \
+            from None
+    if len(infos) > MAX_ENTRIES or sum(i.file_size for i in infos) > unpacked:
+        raise Unreadable(f"{name} expands to far more than a document would, so it was not opened.")
+
+
 def read_file(name: str, data: bytes) -> str:
     """Text from an uploaded resume, cover letter or saved LinkedIn profile."""
     if len(data) > MAX_UPLOAD:
@@ -251,12 +270,16 @@ def read_file(name: str, data: bytes) -> str:
         if ext == ".pdf" or data[:5] == b"%PDF-":
             from pypdf import PdfReader
             reader = PdfReader(io.BytesIO(data))
+            if len(reader.pages) > MAX_PAGES:
+                raise Unreadable(f"{name} has more than {MAX_PAGES} pages, which is not a resume. Upload the resume "
+                                 "on its own.")
             text = "\n".join((page.extract_text() or "") for page in reader.pages)
             if len(text.strip()) < 40:
                 raise Unreadable(f"{name} has no text Headstart can read (it may be a scan). "
                                  "Open it and copy the text into the paste box instead.")
         elif ext == ".docx" or data[:2] == b"PK":
             from docx import Document
+            _check_zip(name, data, MAX_UNPACKED)
             doc = Document(io.BytesIO(data))
             parts = [p.text for p in doc.paragraphs if p.text.strip()]
             for table in doc.tables:
@@ -340,11 +363,13 @@ def _pick(row: dict, *names: str) -> str:
 def read_linkedin_export(data: bytes) -> dict:
     """LinkedIn's own "Get a copy of your data" archive → {"identity", "summary", "headline",
     "positions", "education", "skills", "extras"}. No AI: the tables are read as they are."""
-    if len(data) > 200 * 1024 * 1024:
+    if len(data) > MAX_ARCHIVE:
         raise Unreadable("That archive is larger than 200 MB. Ask LinkedIn for the smaller export "
                          "(pick only Profile, Positions, Education and Skills).")
     try:
         z = zipfile.ZipFile(io.BytesIO(data))
+        if len(z.infolist()) > MAX_ENTRIES:
+            raise Unreadable("That archive holds far more files than a LinkedIn export, so it was not read.")
     except zipfile.BadZipFile:
         raise Unreadable("That is not a .zip archive. LinkedIn emails a link to a file named like "
                          "Basic_LinkedInDataExport_….zip; upload that file as it is.")

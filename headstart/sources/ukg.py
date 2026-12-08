@@ -11,7 +11,7 @@ import re
 import httpx
 
 from ..util import html_to_text, to_iso
-from . import Posting
+from . import Listing, Posting
 
 
 def split_board(board: str) -> tuple[str, str, str]:
@@ -37,7 +37,7 @@ def _place(locs: list[dict] | None) -> tuple[str | None, str | None]:
 
 
 async def fetch_list(client: httpx.AsyncClient, board: str, company: str, cfg) -> list[Posting]:
-    base, out, skip = _base(board), [], 0
+    base, out, skip, total = _base(board), [], 0, 0
     while skip < 300:
         r = await client.post(f"{base}/JobBoardView/LoadSearchResults",
                               json={"opportunitySearch": {"Top": 100, "Skip": skip, "QueryString": "",
@@ -56,9 +56,10 @@ async def fetch_list(client: httpx.AsyncClient, board: str, company: str, cfg) -
                                location=place, country=country, url=url, apply_url=url,
                                department=o.get("JobCategoryName") or None, posted_at=to_iso(o.get("PostedDate"))))
         skip += len(items)
-        if not items or skip >= int(data.get("totalCount") or 0):
+        total = int(data.get("totalCount") or 0)
+        if not items or skip >= total:
             break
-    return out
+    return Listing(out, complete=skip >= total or not out, note="" if skip >= total else "stopped at 300 postings")
 
 
 _DETAIL = re.compile(r"CandidateOpportunityDetail\((\{.*?\})\)\s*[,;)]", re.S)

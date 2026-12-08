@@ -26,70 +26,26 @@ SECRET_FILES = ("config/config.yaml", "config/profile.yaml", "config/answers.yam
 
 
 def backup_dir(cfg: Config) -> Path:
-    d = Path(os.path.expanduser(cfg["ops"].get("backup_dir") or "")) if cfg["ops"].get("backup_dir") else cfg.data_dir / "backups"
-    d.mkdir(parents=True, exist_ok=True)
-    return d
+    from . import backup as _b
+    return _b.backup_dir(cfg)
 
 
 def backup(cfg: Config) -> Path:
-    """One .tar.gz with a consistent copy of the database, config/, packets and the portfolio."""
-    dest = backup_dir(cfg)
-    name = f"headstart-{datetime.now():%Y%m%d-%H%M%S}.tar.gz"
-    with tempfile.TemporaryDirectory() as tmp:
-        snap = Path(tmp) / "headstart.db"
-        src = sqlite3.connect(str(cfg.db_path))
-        dst = sqlite3.connect(str(snap))
-        with dst:
-            src.backup(dst)
-        src.close()
-        dst.close()
-        out = dest / name
-        with tarfile.open(out, "w:gz") as tar:
-            tar.add(snap, arcname="data/headstart.db")
-            cdir = cfg.root / "config"
-            if cdir.exists():
-                for f in sorted(cdir.iterdir()):
-                    if f.is_file() and not f.name.endswith(".tmp"):
-                        tar.add(f, arcname=f"config/{f.name}")
-            for sub in ("packets", "portfolio"):
-                p = cfg.data_dir / sub
-                if p.exists():
-                    tar.add(p, arcname=f"data/{sub}")
-    os.chmod(out, 0o600)
-    keep = int(cfg["ops"].get("backup_keep", 14))
-    olds = sorted(dest.glob("headstart-*.tar.gz"))
-    for old in olds[:-keep] if keep > 0 else []:
-        old.unlink(missing_ok=True)
-    db.kv_set("last_backup", {"at": now_iso(), "path": str(out), "bytes": out.stat().st_size})
-    return out
+    """One archive with a manifest: see backup.py for the format and what it exposes."""
+    from . import backup as _b
+    return _b.make(cfg)
 
 
 def list_backups(cfg: Config) -> list[dict]:
-    return [{"path": str(p), "name": p.name, "bytes": p.stat().st_size,
-             "at": datetime.fromtimestamp(p.stat().st_mtime).isoformat(timespec="minutes")}
-            for p in sorted(backup_dir(cfg).glob("headstart-*.tar.gz"), reverse=True)]
+    from . import backup as _b
+    return _b.list_all(cfg)
 
 
 def restore(archive: Path, cfg: Config, with_config: bool = False) -> list[str]:
-    """Put a backup back. The daemon must be stopped first. Returns what was restored."""
-    done = []
-    with tempfile.TemporaryDirectory() as tmp, tarfile.open(archive, "r:gz") as tar:
-        tar.extractall(tmp, filter="data")
-        t = Path(tmp)
-        if (t / "data/headstart.db").exists():
-            for suffix in ("-wal", "-shm"):
-                Path(str(cfg.db_path) + suffix).unlink(missing_ok=True)
-            shutil.copy2(t / "data/headstart.db", cfg.db_path)
-            done.append("database")
-        for sub in ("packets", "portfolio"):
-            if (t / "data" / sub).exists():
-                shutil.copytree(t / "data" / sub, cfg.data_dir / sub, dirs_exist_ok=True)
-                done.append(sub)
-        if with_config and (t / "config").exists():
-            for f in (t / "config").iterdir():
-                shutil.copy2(f, cfg.root / "config" / f.name)
-            done.append("config")
-    return done
+    """Put a backup back (staged and recoverable: see backup.py). The daemon must be stopped first.
+    Returns what was restored; raises backup.RestoreError with a plain reason if it could not."""
+    from . import backup as _b
+    return _b.restore(archive, cfg, with_config=with_config)["restored"]
 
 
 # ---- heartbeat and watchdog ------------------------------------------------------------
@@ -127,13 +83,13 @@ def watchdog(cfg: Config) -> str:
         notify.send(cfg, f"{notify._app(cfg)} has stopped",
                     f"No heartbeat for {mins} minutes, so no boards are being scanned. "
                     f"On the computer that runs it:  {service.restart_hint()}", priority=5,
-                    tags=["rotating_light"], kind="alert")
+                    tags=["rotating_light"], kind="alert", now=True)
         state["alerted"] = time.time()
         msg = f"stale for {mins} min, alerted"
     elif not stale and state.get("alerted"):
         db.init(cfg.db_path)
         notify.send(cfg, f"{notify._app(cfg)} is running again", "Heartbeat is back.", priority=3, tags=["white_check_mark"],
-                    kind="alert")
+                    kind="alert", now=True)
         state["alerted"] = 0
         msg = "recovered"
     elif stale:

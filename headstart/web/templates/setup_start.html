@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Start · {{ app_name() }}{% endblock %}
+{% block content %}
+<div class="phead"><div class="ptext"><h1>What would you like to do first?</h1><p class="sub">You can do the other one later from Settings. Nothing here needs a phone, and watching needs no AI.</p></div></div>
+<div class="startchoices">
+  <form method="post" action="/setup/start" class="card choice">
+    <input type="hidden" name="mode" value="watch">
+    <h2>Watch for jobs</h2>
+    <p>Tell {{ app_name() }} the role you want, where you would work, and one employer to watch, or one role you found yourself. It checks for new postings and lists them in Jobs.</p>
+    <p class="sub small">About two minutes. No resume, AI or phone needed.</p>
+    <button class="btn">Watch for jobs</button>
+  </form>
+  <form method="post" action="/setup/start" class="card choice">
+    <input type="hidden" name="mode" value="prepare">
+    <h2>Prepare an application</h2>
+    <p>Bring in your resume or LinkedIn export, check the facts it finds, and connect an AI so {{ app_name() }} can draft a tailored, fact-checked resume and letter for each role.</p>
+    <p class="sub small">About fifteen minutes. You approve every draft; you submit every application yourself.</p>
+    <button class="btn ghost">Prepare an application</button>
+  </form>
+</div>
+<p class="sub"><a href="/setup/demo">Look at a sample first</a>: a made-up role, packet and application, before you connect anything.</p>
+{% endblock %}

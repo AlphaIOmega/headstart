@@ -11,7 +11,7 @@
 
   <h2>Reply Radar</h2>
   <div class="card">
-    <label class="check wiz-toggle"><input type="checkbox" name="radar_enabled" value="1" {{ "checked" if radar.enabled }}><span><b>Watch a mailbox for replies to my applications</b><span class="sub small" style="display:block">Reads only: nothing is marked read, moved or sent. Mail that names no company you applied to is ignored, and every outcome it suggests waits for your tap.</span></span></label>
+    <label class="check wiz-toggle"><input type="checkbox" name="radar_enabled" value="1" {{ "checked" if radar.enabled }}><span><b>Watch a mailbox for replies to my applications</b><span class="sub small" style="display:block">Reads only: nothing is marked read, moved or sent. Mail that names no company you applied to is ignored, and every outcome it suggests waits for your tap. Only messages that match an application are kept (sender, subject and the opening lines); if "use AI" is on, those lines go to your connected AI to sort them. Switch this off at any time; nothing more is read.</span></span></label>
     <div class="inline">
       <div style="flex:1;min-width:10rem"><label for="imap_host">Mail server</label><input id="imap_host" name="imap_host" type="text" value="{{ radar.imap.host }}" autocapitalize="none"></div>
       <div style="flex:1;min-width:10rem"><label for="imap_user">Mailbox address</label><input id="imap_user" name="imap_user" type="email" value="{{ radar.imap.user }}" autocomplete="off"></div>

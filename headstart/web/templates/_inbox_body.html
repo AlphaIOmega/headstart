@@ -3,7 +3,7 @@
 <div class="kpis">
   <div class="kpi">{{ ic.i("send", 20) }}<span class="kv2">{{ speed.knew|mins if speed.knew is not none else "–" }}</span><span class="kl">posted to your phone</span></div>
   <div class="kpi">{{ ic.i("doc", 20) }}<span class="kv2">{{ speed.ready|mins if speed.ready is not none else "–" }}</span><span class="kl">phone to packet ready</span></div>
-  <div class="kpi">{{ ic.i("sources", 20) }}<span class="kv2">{{ boards }}</span><span class="kl">boards watched{% if last_scan %}, checked <span class="clock" style="font:inherit;color:inherit" data-ts="{{ last_scan }}">{{ last_scan|clock }}</span> ago{% endif %}</span></div>
+  <div class="kpi">{{ ic.i("sources", 20) }}<span class="kv2">{{ boards }}</span><span class="kl">boards watched{% if last_scan %}, checked <span class="clock" style="font:inherit;color:inherit" data-ts="{{ last_scan }}" data-ago="1">{{ last_scan|ago }}</span>{% endif %}</span></div>
   <div class="kpi">{{ ic.i("pipeline", 20) }}<span class="kv2">{{ (queue.values()|sum) if queue else 0 }}</span><span class="kl">tasks in the queue</span></div>
 </div>
 
@@ -16,14 +16,14 @@
     <h2 class="lane-h">{{ ic.tile("doc", 20) }}Ready for review{% if ready %}<span class="badge hot">{{ ready|length }}</span>{% endif %}</h2>
     <div class="board">
     {% for j in ready %}{{ m.row(j, (j.blocking ~ " line" ~ ("s" if j.blocking != 1 else "") ~ " to check") if j.blocking else "packet ready", "bad" if j.blocking else "go") }}
-    {% else %}<div class="empty">Nothing waiting. Packets land here a couple of minutes after a strong match.</div>{% endfor %}
+    {% else %}<div class="empty">Nothing waiting. A packet lands here once a strong match has been drafted and fact-checked.</div>{% endfor %}
     </div>
   </section>
 
   <section class="pane" data-pane="submit">
     <h2 class="lane-h">{{ ic.tile("send", 20) }}Approved, submit{% if waiting %}<span class="badge">{{ waiting|length }}</span>{% endif %}</h2>
     <div class="board">
-    {% for j in waiting %}{{ m.row(j, "form prefilled, submit it" if j.status == "filled" else "open the apply kit", "go", "/job/" ~ j.id ~ "/apply") }}
+    {% for j in waiting %}{{ m.row(j, j.row_state, j.row_class, j.row_href) }}
     {% else %}<div class="empty">Nothing approved and waiting.</div>{% endfor %}
     </div>
   </section>

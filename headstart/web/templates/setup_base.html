@@ -7,7 +7,7 @@
   <nav class="wiz-rail" aria-label="Setup steps">
     <p class="wiz-kicker">Setup{% if wiz_done %} <span class="chip have">finished</span>{% endif %}</p>
     <ol>
-      {% for s in steps %}<li class="{{ 'on' if s.key == step }} {{ 'ok' if s.done }}"><a href="/setup/{{ s.key }}" {{ 'aria-current="step"' if s.key == step }}><span class="wiz-n" aria-hidden="true">{{ "✓" if s.done else loop.index }}</span><span>{{ s.label }}</span></a></li>{% endfor %}
+      {% for s in steps %}<li class="{{ 'on' if s.key == step }} {{ 'ok' if s.done }}"><a href="/setup/{{ s.key }}" {% if s.key == step %}aria-current="step"{% endif %}><span class="wiz-n" aria-hidden="true">{{ "✓" if s.done else loop.index }}</span><span>{{ s.label }}</span></a></li>{% endfor %}
     </ol>
     {% if wiz_done %}<p class="sub small" style="margin:.8rem 0 0"><a href="/today">Back to {{ app_name() }}</a></p>{% endif %}
   </nav>

@@ -115,7 +115,7 @@ def remind(cfg: Config) -> int:
         notify.send(cfg, f"{KIND_TEXT.get(r['kind'], 'Interview')} soon · {r['company']}",
                     f"{when}{' with ' + r['with_whom'] if r.get('with_whom') else ''}. Your prep notes are one tap away.",
                     priority=5, tags=["alarm_clock"], click=notify._dash(cfg, f"/job/{r['job_id']}/prep"),
-                    kind="interview", job_id=r["job_id"])
+                    kind="interview", job_id=r["job_id"], key=f"interview:{r['id']}:{r['starts_at']}")
         db.x("UPDATE interviews SET reminded=1 WHERE id=?", (r["id"],))
     return len(rows)
 

@@ -1,7 +1,7 @@
 <form method="post" action="/pay/offer">
   {% if o.id %}<input type="hidden" name="id" value="{{ o.id }}">{% endif %}
-  <label>From an application</label>
-  <select name="job_id"><option value="">(none, or not tracked here)</option>{% for j in jobs or [] %}<option value="{{ j.id }}" {{ "selected" if o.job_id == j.id }}>{{ j.company }} · {{ j.title }}</option>{% endfor %}</select>
+  <label for="of-job">From an application</label>
+  <select id="of-job" name="job_id"><option value="">(none, or not tracked here)</option>{% for j in jobs or [] %}<option value="{{ j.id }}" {{ "selected" if o.job_id == j.id }}>{{ j.company }} · {{ j.title }}</option>{% endfor %}</select>
   <div class="inline">
     <div style="flex:1;min-width:9rem"><label>Company</label><input type="text" name="company" value="{{ o.company or '' }}"></div>
     <div style="flex:1;min-width:9rem"><label>Title</label><input type="text" name="title" value="{{ o.title or '' }}"></div>

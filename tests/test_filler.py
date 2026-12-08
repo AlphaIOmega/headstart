@@ -48,7 +48,7 @@ def data(tmp_path):
 def test_fills_allowed_fields_and_never_submits(browser, data):
     page = browser.new_page()
     page.goto(FORM.as_uri())
-    report = filler.fill_page(page, data)
+    report = filler.fill_page(page, data, filler.FULL)
     filler.show_banner(page, report)
     val = lambda sel: page.eval_on_selector(sel, "e => e.value")
 
@@ -76,6 +76,8 @@ def test_fills_allowed_fields_and_never_submits(browser, data):
     assert "Describe your favourite integration" in yours and "When could you start" in yours
     assert "Ireland" in yours and "Demographic" in yours and "press Submit" in yours
     assert page.locator("#headstart-banner").count() == 1
+    # the form still has a required question nobody had an answer for, so the session is partial, not filled
+    assert report.outcome == "partial" and report.uploaded == ["resume", "cover letter"]
     page.close()
 
 
@@ -92,8 +94,8 @@ def test_sign_in_wall_stops_everything(browser, data):
     page = browser.new_page()
     page.set_content("<form><label>Email<input type='text' id='email'></label>"
                      "<label>Password<input type='password'></label><button>Sign in</button></form>")
-    report = filler.fill_page(page, data)
-    assert report.blocked and report.filled == []
+    report = filler.fill_page(page, data, filler.FULL)
+    assert report.blocked and report.filled == [] and report.outcome == "blocked"
     assert page.eval_on_selector("#email", "e => e.value") == ""
     page.close()
 
@@ -128,7 +130,7 @@ def test_model_suggested_choices_are_shown_not_selected(browser, data):
     page.set_content("<form><label for='question_9'>Have you worked here before?*</label>"
                      "<select id='question_9'><option value=''>Select…</option><option>Yes</option><option>No</option></select>"
                      "<label for='question_8'>Tell us about a project*</label><textarea id='question_8'></textarea></form>")
-    report = filler.fill_page(page, data)
+    report = filler.fill_page(page, data, filler.FULL)
     assert page.eval_on_selector("#question_9", "e => e.value") == ""
     assert page.eval_on_selector("#question_8", "e => e.value") == "An audit of SSO integrations."
     assert any("suggested: No" in y for y in report.yours)

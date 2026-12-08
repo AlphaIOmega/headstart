@@ -31,6 +31,29 @@ def add(question: str, answer: str, job_id: int | None = None, company: str = ""
                                         "created_at": now_iso()})
 
 
+def record_used(job_id: int, qids: list[str]) -> int:
+    """The candidate's explicit "I used these answers": each ticked answer of the latest packet goes into the
+    library for this employer (or, if the same answer is already there, counts one more use). Nothing is saved
+    without being ticked. Returns how many answers were recorded."""
+    job = db.job(job_id)
+    answers = ((db.latest_packet(job_id) or {}).get("answers") or {})
+    n = 0
+    for qid in dict.fromkeys(qids):
+        a = answers.get(qid)
+        if not a or not (a.get("answer") or "").strip():
+            continue
+        lib_id = add(a.get("label", ""), a["answer"], job_id, job["company"], a.get("source_ids"))
+        if lib_id is None:
+            lib_id = db.scalar("SELECT id FROM answer_library WHERE qnorm=? AND answer=?",
+                               (qnorm(a.get("label", "")), a["answer"].strip()))
+        if lib_id:
+            mark_used(lib_id)
+            n += 1
+    if n:
+        db.event(job_id, "answers_used", f"you recorded {n} answer(s) as used")
+    return n
+
+
 def save_from_packet(job_id: int) -> int:
     """Free-text answers on the packet the person applied with (choices and blanks are skipped)."""
     job = db.job(job_id)

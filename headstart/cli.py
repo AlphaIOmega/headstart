@@ -254,7 +254,8 @@ def serve(ctx, port):
     cfg = _cfg(ctx)
     import uvicorn
     from .web.app import make_app
-    uvicorn.run(make_app(cfg), host=cfg["dashboard"].get("host", "0.0.0.0"),
+    from . import security
+    uvicorn.run(make_app(cfg), host=security.bind_plan(cfg["dashboard"])["host"],
                 port=port or int(cfg["dashboard"].get("port", 8765)), log_level="warning")
 
 
@@ -587,19 +588,68 @@ def backup(ctx):
 
 
 @main.command()
-@click.argument("archive", type=click.Path(exists=True))
+@click.argument("archive", type=click.Path(exists=True), required=False)
 @click.option("--with-config", is_flag=True, help="Also put back config/ (settings, career bank, answers)")
 @click.option("--force", is_flag=True, help="Restore even if the background service seems to be running")
+@click.option("--undo", is_flag=True, help="Put back the data the last restore replaced")
+@click.option("--recover", is_flag=True, help="Finish rolling back a restore that was interrupted")
+@click.option("--list", "show", is_flag=True, help="List the backups Headstart knows about, with what they hold")
 @click.pass_context
-def restore(ctx, archive, with_config, force):
-    """Put a backup back. Stop Headstart first."""
+def restore(ctx, archive, with_config, force, undo, recover, show):
+    """Put a backup back. Stop Headstart first. Works without the dashboard."""
+    from . import backup as bk
     cfg = ctx.obj["cfg"]
+    if show:
+        rows = bk.list_all(cfg)
+        click.echo(f"Backups in {bk.backup_dir(cfg)}:" if rows else f"No backups in {bk.backup_dir(cfg)} yet.")
+        for r in rows:
+            what = f"{r['jobs']} roles, {r['packets']} packet versions" if r["jobs"] is not None else "older format"
+            click.echo(f"  {r['name']}  {r['bytes'] / 1e6:.1f} MB  {what}")
+        return
+    if recover:
+        click.echo(bk.recover(cfg) or "No interrupted restore to recover.")
+        return
     if _daemon_running() and not force:
         raise click.ClickException("Headstart is running. Stop it first:  headstart service stop")
-    click.confirm(f"Replace the current database{' and config' if with_config else ''} with {Path(archive).name}?", abort=True)
-    from .ops import restore as do_restore
-    done = do_restore(Path(archive), cfg, with_config=with_config)
-    click.echo("Restored: " + ", ".join(done))
+    if undo:
+        click.confirm("Put back the data from before the last restore?", abort=True)
+        try:
+            click.echo(bk.undo(cfg))
+        except bk.RestoreError as e:
+            raise click.ClickException(str(e))
+        return
+    if not archive:
+        raise click.ClickException("Name the archive to restore (see:  headstart restore --list)")
+    m = bk.read_manifest(Path(archive)) or {}
+    counts = (m.get("database") or {}).get("counts") or {}
+    if counts:
+        click.echo(f"{Path(archive).name}: {counts.get('jobs', 0)} roles, {counts.get('packets', 0)} packet versions, "
+                   f"made {m.get('created_at', '?')}.")
+    click.confirm(f"Replace the current database{' and config' if with_config else ''} with {Path(archive).name}? "
+                  "The current data is kept aside and can be put back with  headstart restore --undo", abort=True)
+    try:
+        out = bk.restore(Path(archive), cfg, with_config=with_config)
+    except bk.RestoreError as e:
+        raise click.ClickException(f"Not restored: {e}")
+    click.echo("Restored: " + ", ".join(out["restored"]))
+    click.echo(f"The data it replaced is in {out['previous']} (headstart restore --undo puts it back).")
+    if out["secrets_left_out"]:
+        click.echo("Enter these again in Settings (they are never stored in a backup in plain text): "
+                   + ", ".join(out["secrets_left_out"]))
+    click.echo("Every dashboard sign-in was cleared; sign in again.")
+
+
+@main.command()
+@click.option("-o", "--output", type=click.Path(dir_okay=False), default=None, help="Where to write the .zip")
+@click.pass_context
+def diagnostics(ctx, output):
+    """Write a support bundle with secrets and personal details removed (works without the dashboard)."""
+    from datetime import datetime
+    from . import diagnostics as diag
+    cfg = _cfg(ctx)
+    out = Path(output or f"headstart-diagnostics-{datetime.now():%Y%m%d-%H%M}.zip")
+    out.write_bytes(diag.bundle(cfg))
+    click.echo(f"Wrote {out}. Open it to check what it holds before you send it.")
 
 
 @main.command()

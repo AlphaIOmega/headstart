@@ -1,0 +1,23 @@
+{
+  "corpus": {
+    "cases": 5,
+    "lines": 18,
+    "unsupported": 8,
+    "required": 14
+  },
+  "engine": "none",
+  "deterministic_check": {
+    "unsupported_lines": 8,
+    "caught": 6,
+    "missed": 2,
+    "supported_lines": 10,
+    "flagged_by_mistake": 0,
+    "recall": 0.75,
+    "precision": 1.0,
+    "missed_lines": [
+      "impl letter:0: not a CPA",
+      "cs exp:dist:2: the bank says the team supported 14 schools, not renewals"
+    ],
+    "false_alarm_lines": []
+  }
+}

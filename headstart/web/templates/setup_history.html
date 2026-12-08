@@ -16,6 +16,7 @@
 {% block step %}
 <h1>Bring in your history</h1>
 <p class="sub">Give {{ app_name() }} what you already have: your LinkedIn profile, any resumes, any cover letters. {{ label if connected else "The AI you connect" }} merges them into one list of facts, and at the next step you correct it. More documents make better drafts; one is enough to start.</p>
+<p class="sub small">What you add stays on this computer. Its text is kept so the draft can be made again, and goes to your connected AI only to draft your career bank (a LinkedIn .zip is read with no AI). Files are limited to 15 MB, a LinkedIn export to 200 MB. Remove the text whenever you like here or in System → Access and data; your saved career bank stays.</p>
 {% if not connected %}<div class="alert warn">No AI is connected yet, so only a LinkedIn data export (.zip) can be read right now. <a href="/setup/ai">Connect one</a> to read PDFs, resumes and letters.</div>{% endif %}
 {% for n in notes %}<div class="alert warn">{{ n }}</div>{% endfor %}
 

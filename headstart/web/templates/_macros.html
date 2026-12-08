@@ -1,10 +1,10 @@
 {% macro row(job, state="", state_class="", href=None) %}
-{% set ts = job.fresh_at or job.posted_at or job.first_seen_at %}
-<a class="row {{ 'hot' if ts|age_class == 'fresh' and job.status not in ('applied', 'closed', 'skipped', 'filtered') }}" href="{{ href or '/job/' ~ job.id }}">
-  <span class="clock {{ ts|age_class }}" data-ts="{{ ts }}">{{ ts|clock }}</span>
+{% set sn = seen(job) %}{% set ts = sn.ts %}
+<a class="row {{ 'hot' if ts|age_class == 'fresh' and job.status not in ('applied', 'closed', 'skipped', 'filtered') }}" href="{{ href or '/job/' ~ job.id }}" data-row="{{ job.id }}">
+  <span class="clock {{ ts|age_class }}" data-ts="{{ ts }}" title="{{ sn.verb }} {{ ts|ago }}"><span class="vh">{{ sn.verb }} </span>{{ ts|clock }}<span class="vh"> ago</span></span>
   <span>
     <span class="title">{{ job.title }}</span>
-    <span class="sub">{{ job.company }} · {{ job.location or "location not stated" }}{% if job.comp_max %} · {{ job.comp_min|money }}–{{ job.comp_max|money }}{% endif %}</span>
+    <span class="sub">{{ job.company }} · {{ job.location or "location not stated" }}{% if job.comp_max %} · {{ job.comp_min|money }}–{{ job.comp_max|money }}{% elif job.comp %} · {{ job.comp }}{% else %} · pay not stated{% endif %}</span>
     {% if state %}<span class="state {{ state_class }}">{{ state }}</span>{% endif %}
   </span>
   <span class="fit {{ 'hi' if (job.fit_score or 0) >= 75 else ('lo' if (job.fit_score or 0) < 60) }}">{{ job.fit_score if job.fit_score is not none else "" }}</span>
@@ -13,10 +13,10 @@
 
 {% macro item(it, editable, bullet=False) %}
 {% set blocked = it.flags|selectattr("level", "equalto", "block")|list %}
-<div class="item {{ 'bullet' if bullet }} {{ 'blocked' if blocked else ('flagged' if it.flags) }}" data-key="{{ it.key }}">
+<div class="item {{ 'bullet' if bullet }} {{ 'blocked' if blocked else ('flagged' if it.flags) }}" id="line-{{ it.key|replace(':', '-') }}" data-key="{{ it.key }}" data-h="{{ it.h }}" tabindex="-1">
   <p class="text">{{ it.text }}</p>
   <div class="tools">
-    {% if editable %}<button class="link edit" type="button">Edit</button>{% endif %}
+    {% if editable %}<button class="link edit" type="button">Edit</button>{% if it.flags %} <button class="link suggest" type="button">Suggest a rewrite</button>{% endif %}{% endif %}
     {% if it.verdict and it.verdict != "supported" and it.flags %}<span class="verdict">{{ it.verdict }}</span>{% endif %}
     {% if it.sources %}
     <details><summary>{{ it.sources|length }} source{{ "s" if it.sources|length != 1 }} from your career bank</summary>
@@ -24,6 +24,7 @@
     </details>
     {% endif %}
   </div>
+  <div class="helpbox" aria-live="polite"></div>
   {% for f in it.flags %}
   <div class="flag {{ f.level }}">
     <span class="why">{{ f.message[0]|upper }}{{ f.message[1:] }}</span>

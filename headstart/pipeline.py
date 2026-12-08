@@ -281,10 +281,15 @@ def request_draft(job_id: int, notes: str = "", priority: int = 200) -> None:
     db.enqueue("draft", job_id, priority=priority, payload={"notes": notes})
 
 
-def finish_packet(job_id: int, cfg: Config) -> None:
-    """Render the latest packet, mark the job ready, send the second push."""
+def is_latest(job_id: int, packet_id: int) -> bool:
+    latest = db.latest_packet(job_id)
+    return bool(latest and latest["id"] == packet_id)
+
+
+def finish_packet(job_id: int, cfg: Config, packet_id: int | None = None) -> None:
+    """Render a checked packet (the latest when no id is given), mark the job ready, send the second push."""
     from . import render, tailor, truth
-    packet = db.latest_packet(job_id)
+    packet = db.packet(packet_id) if packet_id else db.latest_packet(job_id)
     files = render.render_packet(packet["id"], cfg)
     if (files.get("pages") or 1) > 1:
         t = db.packet(packet["id"]).get("truth") or {"flags": []}
@@ -303,14 +308,77 @@ def finish_packet(job_id: int, cfg: Config) -> None:
     except Exception:
         log.exception("ATS check failed for packet %s", packet["id"])
     job = db.job(job_id)
+    if not is_latest(job_id, packet["id"]):
+        # A newer version was drafted while this one was being built: keep the files, publish nothing.
+        db.event(job_id, "stale_result", f"files for version {packet['version']} were built after a newer draft")
+        return
     if job["status"] in ("new", "low_fit", "ready"):
         db.set_status(job_id, "ready", stage=None, ready_at=now_iso(), error=None)
     else:
         db.set_stage(job_id, None)
     packet = db.packet(packet["id"])
-    notify.packet_ready(db.job(job_id), cfg, blocking=len(truth.blocking(packet.get("truth"))))
+    notify.packet_ready(db.job(job_id), cfg, blocking=len(truth.blocking(packet.get("truth"))), packet_id=packet["id"])
     if tailor.custom_questions(job) and not packet.get("answers"):
         db.enqueue("answer", job_id, priority=(job.get("priority") or 0))
+
+
+# ---- restart reconciliation -------------------------------------------------
+
+def _open(kind: str, job_id: int, key: str | None = None) -> bool:
+    return bool(db.scalar("SELECT 1 FROM tasks WHERE kind=? AND job_id=? AND status IN ('queued','running') "
+                          "AND (? IS NULL OR COALESCE(op_key,'')=?)", (kind, job_id, key, key or "")))
+
+
+def reconcile(cfg: Config) -> int:
+    """Each stage commits its result and then queues the next step. If Headstart stopped between the two, the
+    role would sit at that stage forever; this pass, run at start and after lost work is recovered, queues the
+    missing next step. Returns how many roles it moved on."""
+    n = 0
+    for j in db.q("SELECT id, stage, priority FROM jobs WHERE status='new' AND stage IN ('triage','scoring')"):
+        kind = "triage" if j["stage"] == "triage" else "score"
+        if not _open(kind, j["id"]):
+            db.enqueue(kind, j["id"], priority=(j.get("priority") or 0) + 100)
+            db.event(j["id"], "recovered", f"{kind} was queued again after a restart")
+            n += 1
+    for j in db.q("SELECT id, stage, status, priority FROM jobs WHERE status IN ('new','low_fit','ready','approved','filled') "
+                  "AND stage IN ('drafting','checking facts','rendering')"):
+        p = db.latest_packet(j["id"])
+        if j["stage"] == "drafting":
+            if not p and not _open("draft", j["id"]):
+                request_draft(j["id"], priority=(j.get("priority") or 0) + 5)
+                db.event(j["id"], "recovered", "the draft was queued again after a restart")
+                n += 1
+            if not p or p.get("truth") is not None:
+                continue
+        if not p:
+            continue
+        key = f"packet:{p['id']}"
+        if p.get("truth") is None:
+            if not _open("verify", j["id"], key) and not _open("draft", j["id"]):
+                db.enqueue("verify", j["id"], priority=(j.get("priority") or 0) + 6, payload={"packet_id": p["id"]}, key=key)
+                db.event(j["id"], "recovered", f"the fact check for version {p['version']} was queued again after a restart")
+                n += 1
+        elif not _open("render", j["id"], key) and not _open("verify", j["id"], key):
+            db.enqueue("render", j["id"], priority=500, payload={"packet_id": p["id"]}, key=key)
+            db.event(j["id"], "recovered", f"files for version {p['version']} were queued again after a restart")
+            n += 1
+    return n
+
+
+def stuck(minutes: int = 30) -> list[dict]:
+    """Roles sitting in a working stage with nothing queued or running for them, for longer than `minutes`."""
+    from .util import age_minutes
+    out = []
+    for j in db.q("SELECT id, title, company, stage, status FROM jobs WHERE stage IN "
+                  "('triage','scoring','drafting','checking facts','rendering') AND status NOT IN ('closed','skipped','filtered')"):
+        if db.scalar("SELECT 1 FROM tasks WHERE job_id=? AND status IN ('queued','running')", (j["id"],)):
+            continue
+        last = db.scalar("SELECT MAX(COALESCE(finished_at, started_at, created_at)) FROM tasks WHERE job_id=?", (j["id"],))
+        age = age_minutes(last) if last else None
+        if age is None or age >= minutes:
+            j["idle_minutes"] = age
+            out.append(j)
+    return out
 
 
 # ---- engine health ---------------------------------------------------------
@@ -322,8 +390,8 @@ def engine_down() -> dict | None:
     return None
 
 
-def mark_engine_down(cfg: Config, reason: str, minutes: int, key: str) -> str:
-    until = iso_in(minutes=minutes)
+def mark_engine_down(cfg: Config, reason: str, minutes: int, key: str, until: str | None = None) -> str:
+    until = until or iso_in(minutes=minutes)
     db.kv_set("engine_down", {"until": until, "reason": reason, "key": key})
     db.delay_llm_tasks(until)
     notify.system_alert(cfg, f"{reason} AI scoring and drafting are paused; new roles still arrive, unscored.",

@@ -1,0 +1,15 @@
+{# Match explanation: three groups, each with the posting's words and the confirmed fact when there is one #}
+{% if why and (why.met or why.uncertain or why.against) %}
+<div class="why3">
+  <p class="sub small">The fit score is Headstart's estimate from your career bank, not a judgement of whether you qualify.</p>
+  {% for key, title, cls in [("met", "Requirements met", "go"), ("uncertain", "Uncertain", "warn"), ("against", "Could rule it out", "bad")] %}
+  {% if why[key] %}<h3 class="why-h {{ cls }}">{{ title }} <span class="badge">{{ why[key]|length }}</span></h3>
+  <ul class="plain why-list">{% for e in why[key] %}
+    <li><b>{{ e.text }}</b>{% if e.note %} <span class="sub">· {{ e.note }}</span>{% endif %}
+      {% if e.quote %}<blockquote class="q-post"><span class="sub small">From the posting</span> “{{ e.quote }}”</blockquote>{% endif %}
+      {% if e.fact %}<blockquote class="q-fact"><span class="sub small">Your career bank</span> {{ e.fact }}</blockquote>{% endif %}
+      {% if e.must and job and job.id and key != "met" %}<button class="link explain-req" type="button" data-item="{{ e.text }}">Explain this requirement</button><div class="helpbox" aria-live="polite"></div>{% endif %}</li>{% endfor %}
+  </ul>{% endif %}
+  {% endfor %}
+</div>
+{% endif %}

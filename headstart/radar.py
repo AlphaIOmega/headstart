@@ -147,7 +147,8 @@ def ingest(msg: dict, cfg: Config, engine=None, push: bool = True) -> dict | Non
     if push and row["status"] == "pending":
         notify.send(cfg, f"Reply from {job['company']}", f"Looks like {KIND_TEXT[kind]} for {job['title']}. Tap to confirm.",
                     priority=4 if kind in ("interview", "screen", "offer", "assessment") else 3,
-                    tags=["envelope"], click=notify._dash(cfg, "/replies"), kind="reply", job_id=job["id"])
+                    tags=["envelope"], click=notify._dash(cfg, "/replies"), kind="reply", job_id=job["id"],
+                    key=f"reply:{row['id']}")
     return row
 
 

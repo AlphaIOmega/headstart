@@ -12,7 +12,7 @@
       <h3 style="margin-top:0">Conversations</h3>
       <ul class="plain">
         {% for c in chats %}<li class="split"><a href="{{ ('/job/' ~ c.job_id ~ '#ask') if c.job_id else ('/ask?c=' ~ c.id) }}">{{ c.title or "Untitled" }}</a>
-          <small class="dim">{% if c.job_id %}{{ c.company }} · {% endif %}{{ c.updated_at|clock }} ago</small></li>
+          <small class="dim">{% if c.job_id %}{{ c.company }} · {% endif %}{{ c.updated_at|ago }}</small></li>
         {% else %}<li class="dim">None yet.</li>{% endfor %}
       </ul>
       {% if chat and chat.thread %}<form method="post" action="/ask/{{ chat.id }}/delete" data-confirm="Delete this conversation?"><button class="link">Delete this conversation</button></form>{% endif %}

@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Sample · {{ app_name() }}{% endblock %}
+{% block main_class %}wide{% endblock %}
+{% block content %}
+{% set j = d.job %}
+<div class="alert warn sample-flag" role="note"><b>Sample.</b> A made-up role and person. Nothing here is saved, sent to your phone or shown to an AI, and none of it counts in your search. <a href="/setup/start">Back to start</a></div>
+<div class="phead"><div class="ptext"><p class="eyebrow">Sample role</p><h1>{{ j.title }} · {{ j.company }}</h1><p class="sub">{{ j.location }} · pay not stated · fit {{ j.fit_score }} (an estimate)</p></div></div>
+<div class="grid2">
+  <section class="card"><h2>Why it surfaced <span class="tag">Sample</span></h2><p>{{ j.fit.one_line }}</p>
+    {% set why = d.why %}{% include "_why.html" %}</section>
+  <section class="card"><h2>The packet: one line to check <span class="tag">Sample</span></h2>
+    <ul class="plain demo-lines">{% for l in d.lines %}
+      <li class="{{ 'flagged' if l.state == 'disputed' }}"><p>{{ l.text }}</p><p class="sub small">{{ l.source }}</p>
+        {% if l.options %}<p class="small"><b>Your choice:</b> {{ l.options|join(" · ") }}</p>{% endif %}</li>{% endfor %}</ul>
+    <p class="sub small">Every line is checked against your career bank. A line it cannot support waits for you; approval is a separate step that names the exact version.</p></section>
+  <section class="card"><h2>Applying <span class="tag">Sample</span></h2>
+    <p>Approved version {{ d.apply.version }} · {{ d.apply.destination }}</p>
+    <h3>Prefill can type</h3><ul>{% for x in d.apply.fills %}<li>{{ x }}</li>{% endfor %}</ul>
+    <h3>It leaves for you</h3><ul>{% for x in d.apply.leaves %}<li>{{ x }}</li>{% endfor %}</ul>
+    <p class="sub small">You open the employer's application and submit it yourself; {{ app_name() }} records it only when you press Confirm submitted.</p></section>
+  <section class="card"><h2>After you apply <span class="tag">Sample</span></h2>
+    <ol class="plain timeline">{% for when, what in d.timeline %}<li><span class="sub">{{ when }}</span> {{ what }}</li>{% endfor %}</ol></section>
+</div>
+<p class="actions"><a class="btn" href="/setup/start">Start for real</a></p>
+{% endblock %}

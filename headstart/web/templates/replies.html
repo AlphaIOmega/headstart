@@ -9,7 +9,7 @@
 <div class="card">
   {% if radar_cfg.enabled %}
     <p style="margin:0">Watching <b>{{ radar_cfg.imap.user }}</b> every {{ radar_cfg.poll_minutes }} minutes.
-    {% if last %}Last check {{ last.at|clock }} ago{% if last.error %}: <span style="color:var(--bad)">{{ last.error }}</span>{% else %}, {{ last.fetched }} emails looked at, {{ last.stored }} about your applications{% endif %}.{% endif %}</p>
+    {% if last %}Last check {{ last.at|ago }}{% if last.error %}: <span style="color:var(--bad)">{{ last.error }}</span>{% else %}, {{ last.fetched }} emails looked at, {{ last.stored }} about your applications{% endif %}.{% endif %}</p>
     <form method="post" action="/replies/poll" class="actions"><button class="btn small ghost">Check now</button></form>
   {% else %}
     <p style="margin:0"><b>Reply Radar is off.</b> To turn it on, add this to <code>config/config.yaml</code>, using a Gmail <i>app password</i> (Google Account → Security → App passwords), never your real password:</p>
@@ -38,10 +38,10 @@
       </select>
       <button class="btn small">Confirm</button>
     </form>
-    <form method="post" action="/replies/{{ r.id }}/dismiss"><button class="btn small ghost">Not about this application</button></form>
+    <form method="post" action="/replies/{{ r.id }}/dismiss"><button class="btn small ghost">Dismiss</button></form>
   </div>
   {% if apps|length > 1 %}
-  <details><summary class="sub">Wrong application?</summary>
+  <details><summary class="sub">Choose a different application</summary>
     <form method="post" action="/replies/{{ r.id }}/reassign" class="inline" style="margin-top:.4rem">
       <select name="job_id" style="width:auto;flex:1">{% for a in apps %}<option value="{{ a.id }}" {{ "selected" if a.id == r.job_id }}>{{ a.company }} · {{ a.title }}</option>{% endfor %}</select>
       <button class="btn small ghost">Move</button>

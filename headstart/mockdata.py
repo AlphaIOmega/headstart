@@ -108,6 +108,12 @@ def extra(purpose: str, prompt: str, profile: dict) -> dict:
         return {"kind": "draft" if draft else "info", "answer": b["text"], "source_ids": cite,
                 "questions_for_you": ["Have you used the product yourself?"] if draft else [],
                 "suggestions": ["What should I ask them in the interview?"]}
+    if purpose == "rewrite":       # the cited bullet, word for word: always supported
+        return {"text": b.get("text", ""), "source_ids": cite, "note": "(demo) Uses your career bank's own words."}
+    if purpose == "explain":
+        return {"meaning": "(demo) Employers usually mean hands-on experience, and often accept close equivalents.",
+                "evidence": b.get("text", "Nothing in your career bank speaks to this yet."), "source_ids": cite,
+                "gap": ""}
     if purpose == "discover":
         return {"companies": [{"name": "Example Healthtech Co", "domain": "example-healthtech.com", "sector": "healthtech",
                                "why": "mock"}]}

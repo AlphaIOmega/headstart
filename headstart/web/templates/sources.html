@@ -65,9 +65,11 @@
   <form method="post" action="/sources/scan"><button class="btn small ghost" type="submit">Scan all now</button></form>
   <form method="post" action="/sources/test-push"><button class="btn small ghost" type="submit">Send a test push</button></form>
 </div>
+{% if cov.boards %}<p class="sub" id="coverage">Coverage: {{ cov.readable }} of {{ cov.boards }} boards read on the last pass{% if cov.counts.search %} ({{ cov.counts.search }} by searching your titles){% endif %}{% if cov.counts.partial %}, {{ cov.counts.partial }} only in part{% endif %}{% if cov.attention %}; {{ cov.attention }} need{{ "s" if cov.attention == 1 }} a look: open {{ "it" if cov.attention == 1 else "them" }} yourself from the table{% endif %}. Read health is about reading the board, not about whether roles are open.</p>{% endif %}
 <div class="scroll">
 <table>
-  <tr><th>Company</th><th>Board</th><th>Every</th><th class="num">Open jobs</th><th class="num">Matched</th><th>Last checked</th><th>Problem</th></tr>
+  <caption class="sr-only">Boards Headstart watches, with read health</caption>
+  <tr><th scope="col">Company</th><th scope="col">Board</th><th scope="col">Every</th><th scope="col" class="num">Open jobs</th><th scope="col" class="num">Matched</th><th scope="col">Last checked</th><th scope="col">Read health</th></tr>
   {% for b in boards %}
   <tr>
     <td>{{ b.company }}</td>
@@ -75,8 +77,9 @@
     <td class="dim">{{ {"hot": "3 min", "normal": "8 min", "slow": "30 min"}.get(b.tier, b.tier) }}</td>
     <td class="num">{{ b.last_count if b.last_count is not none else "–" }}</td>
     <td class="num">{{ matched.get(b.key, "") }}</td>
-    <td class="dim">{% if b.last_ok_at %}{{ b.last_ok_at|clock }} ago{% else %}not yet{% endif %}</td>
-    <td style="color:var(--bad)">{% if b.failures %}{{ b.failures }} failed: {{ b.last_error }}{% endif %}</td>
+    <td class="dim">{% if b.last_ok_at %}{{ b.last_ok_at|ago }}{% else %}not yet{% endif %}</td>
+    <td><span class="health {{ b.health.state }}">{{ b.health.label }}</span><br><small class="dim">{{ b.health.text }}</small>
+      {% if b.health.review_url and b.health.state in ("failing", "stale", "partial", "unread") %}<br><a href="{{ b.health.review_url }}" target="_blank" rel="noopener noreferrer">Open the board yourself</a>{% endif %}</td>
   </tr>
   {% endfor %}
 </table>

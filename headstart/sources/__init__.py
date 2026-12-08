@@ -7,11 +7,31 @@ Every adapter module exposes:
 
 `board` is the ATS-specific token. For Workday it is "host|tenant|site"; for "page" it is the
 address of the careers page itself.
+
+fetch_list may return a Listing instead of a plain list to say how much of the board it read: `complete` is False
+when it stopped before the end (a page cap, a total it did not reach), and `scope` names what it asked for ("all",
+or the search terms it used). A plain list means the whole board was read. Closure decisions rely on both: a role is
+counted missing only from a complete read in the same scope it was last seen in.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Optional
+
+
+class Listing(list):
+    """Postings plus how much of the board they cover."""
+
+    def __init__(self, items=(), complete: bool = True, scope: str = "all", note: str = ""):
+        super().__init__(items)
+        self.complete, self.scope, self.note = complete, scope, note
+
+
+def search_scope(terms) -> str:
+    """A short, stable name for a set of search terms; the same terms in any order give the same scope."""
+    import hashlib
+    norm = sorted({str(t).strip().lower() for t in terms or [] if str(t).strip()})
+    return "search:" + hashlib.sha1("|".join(norm).encode()).hexdigest()[:10] if norm else "all"
 
 
 class BoardDown(Exception):

@@ -208,6 +208,16 @@ def keep_unreadable(out: dict, previous: dict, changes: dict) -> dict:
     return out
 
 
+# Secrets that could not be decrypted at the last read, by dotted path, so the dashboard can say which to re-enter.
+UNREADABLE: set[str] = set()
+WHERE = {"ai.api_key": ("your AI key", "/setup/ai"), "dashboard.password": ("the dashboard password", "/setup/phone"),
+         "dashboard.totp_secret": ("the two-step sign-in code", "/system"),
+         "notify.ntfy.token": ("the phone push token", "/setup/phone"),
+         "notify.ntfy.topic": ("the phone push topic", "/setup/phone"),
+         "radar.imap.password": ("the mailbox password", "/setup/extras"),
+         "equity.alphavantage_key": ("the market-data key", "/setup/extras")}
+
+
 def unseal(data: dict) -> dict:
     """A copy of `data` (as read from config.yaml) with every encrypted secret decrypted. One that cannot
     be decrypted becomes "" and is logged by name, never by value."""
@@ -217,10 +227,15 @@ def unseal(data: dict) -> dict:
         if parent is None or key not in parent:
             continue
         v = parent[key]
+        name = ".".join(path)
         if sealed(v):
             try:
                 parent[key] = unprotect(v)
+                UNREADABLE.discard(name)
             except ValueError as e:
-                log.warning("settings: %s %s; it reads as blank until it is entered again", ".".join(path), e)
+                log.warning("settings: %s %s; it reads as blank until it is entered again", name, e)
                 parent[key] = ""
+                UNREADABLE.add(name)
+        else:
+            UNREADABLE.discard(name)
     return out

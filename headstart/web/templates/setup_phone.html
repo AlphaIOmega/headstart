@@ -10,6 +10,7 @@
     <li>Press the button below. A test message should arrive within a few seconds.</li>
   </ol>
   <div class="actions"><button class="btn small" type="button" id="push-test">Send a test push</button><small id="push-status" role="status"></small></div>
+  <p class="sub small" style="margin:.6rem 0 0"><b>What a push carries:</b> the role title, the company, the fit score and a link, through {{ (ntfy.server or "https://ntfy.sh").split("//")[-1] }}. Never your resume, answers or contact details. Anyone who learns the topic name can read the pushes, so keep it private (an access token makes it private on a server you control). Pushes do not open the dashboard to your phone; that is a separate choice below, and it is off.</p>
   <p class="sub small">The topic name is the only thing protecting your pushes: anyone who knows it can read them, so do not share it. Pushes carry the company, the job title and a link, never your documents.</p>
 </div>
 <form method="post" action="/setup/phone">
@@ -17,7 +18,7 @@
   <div class="card">
     <label for="public_url">The address pushes link to</label>
     <input id="public_url" name="public_url" type="text" value="{{ public_url }}" autocapitalize="none" spellcheck="false">
-    <p class="sub small" style="margin:.3rem 0 0">On your home Wi-Fi this computer is at <code>{{ lan }}</code>, and that address works from your phone while you are home. To open links when you are out, put this computer and your phone on a private network such as Tailscale and use its address here. Never put {{ app_name() }} on the open internet.</p>
+    <p class="sub small" style="margin:.3rem 0 0">{% if remote_on %}Remote access is on, so this address opens {{ app_name() }} from your phone, where you can read and sort; approving and editing stay on this computer.{% else %}The dashboard opens only on this computer, so links in pushes open {{ app_name() }} here. To read and sort from your phone, put this computer and your phone on Tailscale and turn remote access on (System → Access and data explains how); then use this computer's Tailscale address here.{% endif %} Never put {{ app_name() }} on the open internet.</p>
   </div>
   <h2>Your dashboard password</h2>
   <div class="card">

@@ -3,6 +3,9 @@
 <h1>Connect an AI</h1>
 <p class="sub">{{ app_name() }} does the watching and checking itself, and uses an AI model for the reading and writing: scoring a posting against your history, drafting, and fact-checking the draft. You can change it later from Settings.</p>
 <div class="alert good wiz-free"><b>{{ app_name() }} is meant to cost you nothing extra.</b> If you already pay for Claude, ChatGPT or Google's Gemini, connect that subscription below; there is no extra bill. No subscription? A model on this computer is free, and so is a Gemini API key while billing is off on its Google project.</div>
+<details class="card wiz-disclose"><summary><b>What the AI sees</b></summary>
+  <p class="sub small">Whichever you choose receives, for each role: your career bank (experience, skills, education, positioning), the job description, and the draft it is asked to check; for questions on a form, the question and your standard answers. It never receives your dashboard password, push topic or mailbox password. A subscription or API key sends this to that company under its own privacy terms; a model on this computer sends nothing anywhere. The AI is off until you connect one here, and you can disconnect it at any time.</p>
+</details>
 {% if current != "none" %}<div class="alert good" role="status">Connected: <b>{{ providers[current].name }}</b>. The Ask page is called "Ask {{ label }}".</div>{% endif %}
 
 <div id="ai" data-current="{{ current }}">

@@ -6,9 +6,13 @@ never from the model.
 """
 from __future__ import annotations
 
+import hashlib
 import html
 import io
+import json
 import logging
+import os
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -289,6 +293,65 @@ def html_to_pdf(pages: list[str], channel: str = "") -> list[bytes] | None:
         return None
 
 
+def _layout(v: dict, channel: str = "") -> tuple[float, int | None, bytes | None, bytes | None]:
+    """Fit the resume to one page if a size allows and print the letter once, all in one browser session
+    (a launch costs far more than a print). (size, resume pages, resume PDF, letter PDF); no PDFs without a browser.
+    Must not be called from a thread that is running an asyncio loop."""
+    try:
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(channel=channel) if channel else pw.chromium.launch()
+            try:
+                # The documents are static HTML built here; scripts are never needed, so none may run.
+                page = browser.new_page(java_script_enabled=False)
+
+                def pdf(doc: str) -> bytes:
+                    page.set_content(doc, wait_until="load")
+                    return page.pdf(format="Letter", print_background=True, prefer_css_page_size=True)
+                size, pages, resume = SIZES[0], None, None
+                for trial in SIZES:
+                    resume = pdf(resume_html(v, trial))
+                    size, pages = trial, page_count(resume)
+                    if pages <= 1:
+                        break
+                letter = pdf(letter_html(v))
+            finally:
+                browser.close()
+        _probe.update(at=time.monotonic(), ok=True)
+        return size, pages, resume, letter
+    except Exception as e:
+        log.warning("PDF rendering unavailable: %s", e)
+        _probe.update(at=time.monotonic(), ok=False)
+        return SIZES[0], None, None, None
+
+
+_probe: dict = {"at": -1e9, "ok": None}
+
+
+def browser_known_missing() -> bool:
+    """True only when it is already known (without launching anything) that no browser can be driven here: the
+    browser library is not installed, or the last probe failed within the last ten minutes."""
+    import importlib.util
+    if importlib.util.find_spec("playwright") is None:
+        return True
+    return _probe["ok"] is False and time.monotonic() - _probe["at"] < 600
+
+
+def pdf_ready(channel: str = "", max_age: float = 600) -> bool:
+    """Can a browser print PDFs right now? Remembered for ten minutes, so a computer without one is not asked
+    again on every page view."""
+    if _probe["ok"] is not None and time.monotonic() - _probe["at"] < max_age:
+        return bool(_probe["ok"])
+    try:
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as pw:
+            (pw.chromium.launch(channel=channel) if channel else pw.chromium.launch()).close()
+        _probe.update(at=time.monotonic(), ok=True)
+    except Exception:
+        _probe.update(at=time.monotonic(), ok=False)
+    return bool(_probe["ok"])
+
+
 def page_count(pdf: bytes) -> int:
     from pypdf import PdfReader
     return len(PdfReader(io.BytesIO(pdf)).pages)
@@ -296,15 +359,27 @@ def page_count(pdf: bytes) -> int:
 
 # ---- orchestration -------------------------------------------------------
 
+def inputs(packet: dict, job: dict, profile: dict, cfg: Config) -> dict:
+    """Everything the files print, as the renderer reads it (the view plus the portfolio link)."""
+    v = view(packet, job, profile)
+    pf = cfg.get("portfolio") or {}
+    if pf.get("url") and pf.get("show_in_letter", True):
+        v["portfolio"] = pf["url"].replace("https://", "").replace("http://", "").rstrip("/")
+    return v
+
+
+def inputs_digest(v: dict) -> str:
+    """A fingerprint of what the files print. The letter's date line is left out: it follows the calendar."""
+    body = {k: val for k, val in v.items() if k != "date"}
+    return hashlib.sha256(json.dumps(body, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
 def render_packet(packet_id: int, cfg: Config) -> dict:
     """Write resume and letter files for a packet; returns the files map."""
     packet = db.packet(packet_id)
     job = db.job(packet["job_id"])
     profile = load_profile(cfg)
-    v = view(packet, job, profile)
-    pf = cfg.get("portfolio") or {}
-    if pf.get("url") and pf.get("show_in_letter", True):
-        v["portfolio"] = pf["url"].replace("https://", "").replace("http://", "").rstrip("/")
+    v = inputs(packet, job, profile, cfg)
 
     out_dir = cfg.data_dir / "packets" / str(job["id"]) / f"v{packet['version']}"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -312,32 +387,43 @@ def render_packet(packet_id: int, cfg: Config) -> dict:
     company = safe_name(v["company"]) or "Company"
     names = {"resume": f"{person}_Resume_{company}", "letter": f"{person}_CoverLetter_{company}"}
 
-    size, pages, resume_pdf, letter_pdf = SIZES[0], None, None, None
-    for trial in SIZES:
-        pdfs = html_to_pdf([resume_html(v, trial), letter_html(v)], (cfg.get("apply") or {}).get("browser_channel") or "")
-        if pdfs is None:
-            break
-        resume_pdf, letter_pdf = pdfs
-        size, pages = trial, page_count(resume_pdf)
-        if pages <= 1:
-            break
+    size, pages, resume_pdf, letter_pdf = _layout(v, (cfg.get("apply") or {}).get("browser_channel") or "")
 
-    files: dict = {"pages": pages, "font_size": size, "rendered_at": now_iso()}
-    for key, data, ext in (("resume_docx", resume_docx(v, size), "docx"), ("letter_docx", letter_docx(v), "docx"),
-                           ("resume_pdf", resume_pdf, "pdf"), ("letter_pdf", letter_pdf, "pdf")):
-        if data is None:
-            continue
-        path = out_dir / f"{names[key.split('_')[0]]}.{ext}"
-        path.write_bytes(data)
-        files[key] = str(path)
+    files: dict = {"pages": pages, "font_size": size, "rendered_at": now_iso(), "inputs": inputs_digest(v)}
+    # Every file is written under a temporary name first and moved into place together, so an interrupted
+    # render never leaves a half-written file where the packet says one is.
+    staged = []
+    try:
+        for key, data, ext in (("resume_docx", resume_docx(v, size), "docx"), ("letter_docx", letter_docx(v), "docx"),
+                               ("resume_pdf", resume_pdf, "pdf"), ("letter_pdf", letter_pdf, "pdf")):
+            if data is None:
+                continue
+            path = out_dir / f"{names[key.split('_')[0]]}.{ext}"
+            tmp = path.with_name(path.name + ".partial")
+            tmp.write_bytes(data)
+            staged.append((tmp, path))
+            files[key] = str(path)
+        for tmp, path in staged:
+            os.replace(tmp, path)
+    finally:
+        for tmp, _ in staged:
+            tmp.unlink(missing_ok=True)
     db.update("packets", packet_id, {"files": files, "stale": 0})
     db.event(job["id"], "rendered", f"v{packet['version']}, {pages or '?'} page(s) at {size}pt")
     return files
 
 
 def ensure_rendered(packet_id: int, cfg: Config) -> dict:
+    """The packet's files, rebuilt first if its text was edited, a file is missing, or anything the files print
+    (career-bank details, contact line, portfolio link) changed since they were built."""
     packet = db.packet(packet_id)
     files = packet.get("files") or {}
-    if packet.get("stale") or not files.get("resume_docx") or not Path(files["resume_docx"]).exists():
+    listed = [files[k] for k in ("resume_docx", "letter_docx", "resume_pdf", "letter_pdf") if files.get(k)]
+    if packet.get("stale") or not files.get("resume_docx") or not all(Path(f).exists() for f in listed):
+        return render_packet(packet_id, cfg)
+    if not files.get("resume_pdf") and pdf_ready((cfg.get("apply") or {}).get("browser_channel") or ""):
+        return render_packet(packet_id, cfg)       # built without a browser before; one is available now
+    current = inputs_digest(inputs(packet, db.job(packet["job_id"]), load_profile(cfg), cfg))
+    if files.get("inputs") != current:
         return render_packet(packet_id, cfg)
     return files

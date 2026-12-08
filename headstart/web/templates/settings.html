@@ -4,6 +4,22 @@
 {% block content %}
 <div class="phead">{{ ic.tile("settings") }}<div class="ptext"><h1>Settings</h1><p class="sub">How {{ app_name() }} looks, and everything you chose during setup.</p></div></div>
 
+<h2>What {{ app_name() }} does for you</h2>
+<div class="caps">{% for c in caps %}
+  <div class="card cap"><h3>{{ c.name }} <span class="pill {{ 'go' if c.on else '' }}">{{ "on" if c.on else "off" }}</span></h3>
+    <p>{{ c.text }}</p><p class="sub small">Needs: {{ c.needs }}</p><p class="small"><a href="{{ c.href }}">{{ c.link }}</a></p></div>
+{% endfor %}</div>
+
+<h2>Connectivity, data and System</h2>
+<div class="card"><div class="launch">
+  {% for href, label, sub in [
+    ("/system#access", "Access and data", "Who can open the dashboard, signed-in browsers, what is sent where, diagnostics"),
+    ("/system", "System", "Heartbeat, work queue, phone pushes, security"),
+    ("/system#restore", "Backups and restore", "Back up now, and how to restore without the dashboard"),
+    ("/jobs/watchlist", "Watchlist", "The employers and boards Headstart reads"),
+  ] %}<a class="lt" href="{{ href }}"><span><span class="lt-t">{{ label }}</span><span class="lt-s" style="display:block">{{ sub }}</span></span></a>{% endfor %}
+</div></div>
+
 <h2>Setup</h2>
 <div class="card">
   <p class="sub" style="margin-top:0">Every step of setup can be opened again. Changes take effect straight away.</p>

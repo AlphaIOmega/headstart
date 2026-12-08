@@ -1,10 +1,12 @@
 {% extends "base.html" %}
 {% import "_macros.html" as m %}
 {% import "_icons.html" as ic %}
-{% block title %}Pipeline · {{ app_name() }}{% endblock %}
-{% block main_class %}wide{% endblock %}
+{% block title %}Pipeline · {{ app_name() }}</div>
+{% endblock %}
+{% block main_class %}wide</div>
+{% endblock %}
 {% block content %}
-<div class="phead"><div class="ptext"><h1>Pipeline</h1><p class="sub">Every role Headstart has kept, by stage.</p></div>
+<div class="phead"><div class="ptext"><h1>Pipeline</h1><p class="sub">Every role Headstart has kept, by stage. Submitted applications and their replies are in <a href="/applications">Applications</a>.</p></div>
   <div class="pact">
     <form class="inline" method="get" action="/pipeline">
       <input type="search" name="q" value="{{ q }}" placeholder="Search title or company" style="min-width:14rem">
@@ -20,6 +22,7 @@
 
 {% macro state(j) %}{% if j.status == "applied" %}{{ "applied " ~ (j.applied_at|clock) ~ " ago" ~ (" · " ~ j.outcome|replace("_", " ") if j.outcome else "") }}{% elif j.status == "new" %}{{ STAGE_TEXT.get(j.stage, j.stage or "new") }}{% elif j.skip_reason %}{{ j.status|replace("_", " ") ~ ": " ~ j.skip_reason }}{% else %}{{ j.status|replace("_", " ") }}{% endif %}{% endmacro %}
 
+<div data-list="/pipeline">
 {% if view == "board" %}
 {% set cols = [("new", "Working", "cog", ["new"]), ("ready", "Ready", "doc", ["ready"]), ("approved", "To submit", "send", ["approved", "filled"]), ("applied", "Applied", "replies", ["applied"]), ("parked", "Parked", "history", ["low_fit", "skipped", "closed"])] %}
 <div class="tabset lanes board5" id="pipeline">
@@ -47,4 +50,5 @@
 {% else %}<div class="empty">Nothing here.</div>{% endfor %}
 </div>
 {% endif %}
+</div>
 {% endblock %}

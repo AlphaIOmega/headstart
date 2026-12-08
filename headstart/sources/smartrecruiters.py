@@ -3,14 +3,14 @@ from __future__ import annotations
 import httpx
 
 from ..util import html_to_text, to_iso
-from . import Posting
+from . import Listing, Posting
 
 BASE = "https://api.smartrecruiters.com/v1/companies"
 
 
 async def fetch_list(client: httpx.AsyncClient, board: str, company: str, cfg) -> list[Posting]:
     out: list[Posting] = []
-    offset = 0
+    offset, total_found = 0, 0
     while offset < 1000:
         r = await client.get(f"{BASE}/{board}/postings", params={"limit": 100, "offset": offset},
                              timeout=cfg["scan"]["timeout_seconds"])
@@ -42,9 +42,10 @@ async def fetch_list(client: httpx.AsyncClient, board: str, company: str, cfg) -
                 posted_at=to_iso(j.get("releasedDate")),
             ))
         offset += len(content)
-        if not content or offset >= int(data.get("totalFound") or 0):
+        total_found = int(data.get("totalFound") or 0)
+        if not content or offset >= total_found:
             break
-    return out
+    return Listing(out, complete=offset >= total_found or not out, note="" if offset >= total_found else "stopped at 1,000 postings")
 
 
 async def fetch_detail(client: httpx.AsyncClient, board: str, native_id: str, cfg) -> dict:
