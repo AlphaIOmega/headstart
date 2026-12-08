@@ -17,12 +17,22 @@ def packet(cfg):
     return db.latest_packet(jid)["id"]
 
 
+@pytest.fixture()
+def real_browser():
+    """Skip where no browser can print PDFs (CI runners, a fresh checkout without `playwright install`)."""
+    render._probe.update(at=-1e9, ok=None)
+    if not render.pdf_ready():
+        render._probe.update(at=-1e9, ok=None)
+        pytest.skip("no browser to print PDFs on this machine")
+    yield
+
+
 def no_browser(v, channel=""):
     render._probe.update(at=render.time.monotonic(), ok=False)
     return render.SIZES[0], None, None, None
 
 
-def test_a_docx_only_packet_gets_pdfs_when_a_browser_is_back(cfg, packet, monkeypatch):
+def test_a_docx_only_packet_gets_pdfs_when_a_browser_is_back(cfg, real_browser, packet, monkeypatch):
     real = render._layout
     monkeypatch.setattr(render, "_layout", no_browser)
     files = render.render_packet(packet, cfg)
@@ -53,7 +63,7 @@ def test_an_interrupted_render_leaves_the_old_files_whole(cfg, packet, monkeypat
     assert not list(Path(files["resume_docx"]).parent.glob("*.partial"))
 
 
-def test_every_layout_pass_and_the_letter_share_one_browser(cfg, packet, monkeypatch):
+def test_every_layout_pass_and_the_letter_share_one_browser(cfg, real_browser, packet, monkeypatch):
     from playwright.sync_api._generated import BrowserType
     launches, real = [], BrowserType.launch
     monkeypatch.setattr(BrowserType, "launch", lambda self, *a, **k: launches.append(1) or real(self, *a, **k))
@@ -75,16 +85,26 @@ def test_insights_report_calls_requests_and_limits(cfg):
     assert "Today's AI limits" in html and "Limits reset at" in html and "starts again on its own" in html
 
 
-def test_the_apply_kit_says_to_use_the_manual_kit_when_no_browser_is_available(cfg, packet):
+def test_the_apply_kit_says_to_use_the_manual_kit_when_no_browser_is_available(cfg, packet, monkeypatch):
     from fastapi.testclient import TestClient
     from headstart.web.app import make_app
     jid = db.packet(packet)["job_id"]
     c = TestClient(make_app(cfg))
-    render._probe.update(at=render.time.monotonic(), ok=False)
-    try:
-        html = c.get(f"/job/{jid}/apply").text
-        assert "Use the manual kit for this form." in html and "Open the employer's application" in html
-        assert 'id="prefill"' not in html
-    finally:
-        render._probe.update(at=-1e9, ok=None)
+    monkeypatch.setattr(render, "browser_known_missing", lambda: True)
+    html = c.get(f"/job/{jid}/apply").text
+    assert "Use the manual kit for this form." in html and "Open the employer's application" in html
+    assert 'id="prefill"' not in html
+    monkeypatch.setattr(render, "browser_known_missing", lambda: False)
     assert "Use the manual kit for this form." not in c.get(f"/job/{jid}/apply").text
+
+
+def test_a_missing_browser_is_known_only_from_a_recent_failed_probe(monkeypatch):
+    import importlib.util
+    monkeypatch.setattr(render, "_probe", {"at": render.time.monotonic(), "ok": False})
+    assert render.browser_known_missing()                                  # just failed
+    monkeypatch.setattr(render, "_probe", {"at": render.time.monotonic() - 3600, "ok": False})
+    assert not render.browser_known_missing()                              # an old failure is not trusted
+    monkeypatch.setattr(render, "_probe", {"at": -1e9, "ok": None})
+    assert not render.browser_known_missing()                              # never probed: page views launch nothing
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name: None)
+    assert render.browser_known_missing()                                  # the browser library is not installed

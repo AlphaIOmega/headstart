@@ -109,6 +109,18 @@ def signal_event(name: str) -> bool:
         ev.close()
 
 
+def process_state(pid: int) -> str:
+    """"alive", "gone" or "unknown" for process `pid`, without touching it. (os.kill(pid, 0) is not a check on
+    Windows: signal 0 is CTRL_C_EVENT there, so it would interrupt the process.)"""
+    h = kernel32.OpenProcess(SYNCHRONIZE, False, pid)
+    if not h:
+        return "gone" if ctypes.get_last_error() == 87 else "unknown"     # 87: no such process; 5: not ours
+    try:
+        return "gone" if kernel32.WaitForSingleObject(h, 0) == WAIT_OBJECT_0 else "alive"
+    finally:
+        kernel32.CloseHandle(h)
+
+
 def wait_for_process_exit(pid: int, timeout_ms: int = INFINITE) -> bool:
     """True once process `pid` has exited (or never existed); False on timeout."""
     h = kernel32.OpenProcess(SYNCHRONIZE, False, pid)

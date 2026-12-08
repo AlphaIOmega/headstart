@@ -24,6 +24,14 @@ def job(cfg, url="https://boards.greenhouse.io/acme/jobs/1", approved=True):
     return job_id
 
 
+@pytest.fixture(autouse=True)
+def a_browser_is_assumed(monkeypatch):
+    """These tests are about the prefill preview. Whether this machine has a browser (CI runners do not) is
+    test_render_recovery's business, so the kit is shown as it is on a computer that has one."""
+    from headstart import render
+    monkeypatch.setattr(render, "browser_known_missing", lambda: False)
+
+
 @pytest.fixture()
 def c(cfg):
     return TestClient(make_app(cfg), follow_redirects=False)

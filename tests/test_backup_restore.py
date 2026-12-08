@@ -267,3 +267,16 @@ def test_the_cli_restores_without_the_dashboard(a, monkeypatch):
     r = CliRunner().invoke(cli.main, ["restore", str(path)], input="y\n", obj={"cfg": a})
     assert r.exit_code == 0, r.output
     assert "Restored: database" in r.output and "--undo" in r.output and "ai.api_key" in r.output
+
+
+
+def test_restore_remaps_windows_paths_stored_as_json(a):
+    """A Windows data folder's backslashes are doubled inside the stored JSON, so remapping cannot be a SQL LIKE."""
+    old, new = "C:\\Users\\sam\\AppData\\Local\\Headstart\\data", "D:\\Headstart\\data"
+    p = db.latest_packet(a.job_id)
+    db.update("packets", p["id"], {"files": {"resume_docx": old + "\\packets\\x\\resume.docx", "font_size": 10.5,
+                                             "letter_docx": "E:\\elsewhere\\letter.docx"}})
+    assert bk.remap_files(old, new) == 1
+    assert db.packet(p["id"])["files"] == {"resume_docx": new + "\\packets\\x\\resume.docx", "font_size": 10.5,
+                                           "letter_docx": "E:\\elsewhere\\letter.docx"}
+    assert bk.remap_files(old, new) == 0                                  # nothing left to change

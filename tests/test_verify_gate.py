@@ -120,7 +120,7 @@ def test_only_the_approve_route_approves_and_only_the_filler_marks_filled():
                             setters.setdefault(v.value, set()).add((mod, fn))
     assert setters["approved"] == {("web/app.py", "approve")}
     assert setters["filled"] == {("apply/filler.py", "prefill_job")}
-    raw = [m for p in SRC.rglob("*.py") for m in re.findall(r"SET\s+status\s*=\s*'(approved|filled)'", p.read_text())]
+    raw = [m for p in SRC.rglob("*.py") for m in re.findall(r"SET\s+status\s*=\s*'(approved|filled)'", p.read_text(encoding="utf-8"))]
     assert raw == []
 
 
@@ -145,7 +145,7 @@ def test_packet_text_has_a_closed_list_of_writers():
         ("pipeline.py", "finish_packet"): {"truth"},              # adds layout / ATS warnings only
         ("tailor.py", "draft_answers"): {"answers"},              # rule-checked below
     }
-    raw = [p.name for p in SRC.rglob("*.py") if re.search(r"(UPDATE|INSERT INTO)\s+packets", p.read_text())]
+    raw = [p.name for p in SRC.rglob("*.py") if re.search(r"(UPDATE|INSERT INTO)\s+packets", p.read_text(encoding="utf-8"))]
     assert raw == []
 
 
@@ -166,7 +166,7 @@ def test_only_the_approve_route_records_an_approval():
     writers = {(mod, fn) for mod, tree in _sources() for fn, call in _functions(tree)
                if _called(call) in ("update", "insert", "x") and call.args and getattr(call.args[0], "value", "") == "approvals"}
     assert writers == {("approval.py", "record")}
-    raw = [p.name for p in SRC.rglob("*.py") if re.search(r"(UPDATE|DELETE FROM|INSERT INTO)\s+approvals", p.read_text())]
+    raw = [p.name for p in SRC.rglob("*.py") if re.search(r"(UPDATE|DELETE FROM|INSERT INTO)\s+approvals", p.read_text(encoding="utf-8"))]
     assert raw == []
 
 

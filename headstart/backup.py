@@ -337,6 +337,20 @@ def recover(cfg: Config) -> str | None:
     return "A restore was interrupted, so your data was put back exactly as it was before it started."
 
 
+def remap_files(old_root: str, new_root: str) -> int:
+    """Point packet file paths under old_root at new_root; returns how many packets changed. Compared in Python,
+    not with SQL LIKE: files is stored as JSON, where a Windows path's backslashes are doubled."""
+    n = 0
+    for row in db.q("SELECT id, files FROM packets WHERE files IS NOT NULL"):
+        old_files = row["files"] or {}
+        files = {k: (new_root + v[len(old_root):] if isinstance(v, str) and v.startswith(old_root) else v)
+                 for k, v in old_files.items()}
+        if files != old_files:
+            db.update("packets", row["id"], {"files": files})
+            n += 1
+    return n
+
+
 def restore(archive: Path, cfg: Config, with_config: bool = False, _fail_after: str | None = None) -> dict:
     """Restore `archive`. Headstart must be stopped (the caller checks). Returns a summary dict:
     {"restored": [...], "previous": path, "remapped": n, "sessions_cleared": n, "secrets_left_out": [...]}.
@@ -395,11 +409,7 @@ def restore(archive: Path, cfg: Config, with_config: bool = False, _fail_after: 
         remapped = 0
         old_root = manifest.get("data_root")
         if old_root and old_root != str(cfg.data_dir):
-            for row in db.q("SELECT id, files FROM packets WHERE files LIKE ?", (f"%{old_root}%",)):
-                files = {k: (v.replace(old_root, str(cfg.data_dir), 1) if isinstance(v, str) else v)
-                         for k, v in (row["files"] or {}).items()}
-                db.update("packets", row["id"], {"files": files})
-                remapped += 1
+            remapped = remap_files(old_root, str(cfg.data_dir))
         sessions = db.changed("DELETE FROM kv WHERE k LIKE 'session:%' OR k IN ('login_lock', 'setup_key')")
         db.event(None, "restored", f"from {Path(archive).name}")
         info["step"] = "done"

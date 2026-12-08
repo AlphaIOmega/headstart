@@ -179,3 +179,22 @@ def test_the_system_page_shows_queue_age_and_recovers_stuck_roles(cfg):
     assert db.q1("SELECT 1 FROM tasks WHERE kind='verify' AND status='queued'")
     w.drain()
     assert db.job(job_id)["status"] == "ready" and "Nothing stuck" in c.get("/system").text
+
+
+def test_windows_never_signals_a_process_to_see_if_it_is_alive(monkeypatch):
+    """os.kill(pid, 0) only asks on Unix; on Windows signal 0 is CTRL_C_EVENT and would interrupt the process."""
+    import os
+    import socket
+    import sys
+    import types
+    asked = []
+    fake = types.ModuleType("headstart.desktop.winapi")
+    fake.process_state = lambda pid: asked.append(pid) or "gone"
+    monkeypatch.setitem(sys.modules, "headstart.desktop.winapi", fake)
+    import headstart.desktop
+    monkeypatch.setattr(headstart.desktop, "winapi", fake, raising=False)
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(os, "kill", lambda *a: (_ for _ in ()).throw(AssertionError("os.kill on Windows")))
+    assert db._owner_dead(f"{socket.gethostname()}:4242") is True and asked == [4242]
+    fake.process_state = lambda pid: "unknown"                     # someone else's process: leave it be
+    assert db._owner_dead(f"{socket.gethostname()}:4242") is False

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+import sys
 import threading
 from pathlib import Path
 
@@ -531,6 +532,9 @@ def _owner_dead(owner: str | None) -> bool:
         return False
     if int(pid) == os.getpid():
         return False
+    if sys.platform == "win32":                     # never os.kill there: signal 0 is Ctrl-C on Windows
+        from .desktop import winapi
+        return winapi.process_state(int(pid)) == "gone"
     try:
         os.kill(int(pid), 0)
     except ProcessLookupError:
