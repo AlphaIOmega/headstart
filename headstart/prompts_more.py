@@ -461,11 +461,33 @@ Their full career bank, for context only:
 
 # ---- Board discovery --------------------------------------------------------------
 
+# What a suggested employer is. Only "company" gets the funding and equity look-ups that make sense for a business.
+EMPLOYER_TYPES = ("company", "higher_ed", "government", "nonprofit")
+
+# General job sites everyone already knows: never suggested as boards to watch.
+GENERAL_BOARDS = ("linkedin.", "indeed.", "glassdoor.", "ziprecruiter.", "monster.", "careerbuilder.",
+                  "simplyhired.", "google.com")
+
 DISCOVER_SCHEMA = {
-    "type": "object", "required": ["companies"],
-    "properties": {"companies": {"type": "array", "items": {
-        "type": "object", "required": ["name", "domain", "sector", "why"],
-        "properties": {"name": _S, "domain": _S, "sector": _S, "why": _S}}}},
+    "type": "object", "required": ["companies", "job_boards", "higher_ed"],
+    "properties": {
+        "companies": {"type": "array", "items": {
+            "type": "object", "required": ["name", "domain", "sector", "employer_type", "why"],
+            "properties": {"name": _S, "domain": _S, "sector": _S,
+                           "employer_type": {"type": "string", "enum": list(EMPLOYER_TYPES),
+                                             "description": "higher_ed for colleges, universities and university systems"},
+                           "why": _S}}},
+        "job_boards": {"type": "array", "items": {
+            "type": "object", "required": ["name", "url", "focus", "why"],
+            "properties": {"name": _S,
+                           "url": {"type": "string", "description": "The board's home page, starting https://"},
+                           "focus": {"type": "string", "description": "A few words: what the board lists"},
+                           "why": _S}}},
+        "higher_ed": {"type": "object", "required": ["relevant", "why"],
+                      "properties": {"relevant": {"type": "boolean",
+                                                  "description": "True when colleges and universities hire for these roles in real numbers"},
+                                     "why": {"type": "string", "description": "One sentence"}}},
+    },
 }
 
 
@@ -493,14 +515,39 @@ EMPLOYER_KINDS = {
     "midsize": "mid-size companies (roughly 200 to 5,000 people)",
     "startup": "startups and scale-ups",
     "nonprofit": "nonprofits and foundations",
-    "public": "government agencies, public bodies and universities",
+    "government": "government agencies and public bodies",
+    "highered": "colleges, universities, community colleges and university systems",
 }
+
+
+def _higher_ed_ask(kinds: list[str] | None) -> str:
+    """Whether to include colleges and universities. Asked for → include; other kinds ticked → leave out;
+    no choice → the AI decides from the roles and says why."""
+    if kinds and "highered" in kinds:
+        return ("Colleges and universities were asked for: include several, with employer_type \"higher_ed\" and "
+                "sector \"Higher education\", and set higher_ed.relevant true.")
+    if kinds:
+        return ("Do not include colleges or universities: they were not among the kinds of employer asked for. "
+                "Still fill higher_ed honestly.")
+    return ("Colleges and universities: decide whether they hire people for these roles in real numbers. Many do, far "
+            "beyond teaching: IT, data and analytics, finance, HR, communications, marketing, project management, "
+            "advising, research administration, facilities, and their medical centers. If they do, make about a quarter "
+            "of the employers colleges, universities, community colleges or university systems (near where they will "
+            "work when possible, or ones that hire remotely), with employer_type \"higher_ed\" and sector "
+            "\"Higher education\", and set higher_ed.relevant true with one sentence on why. If these roles are rare "
+            "there, include none and set higher_ed.relevant false.")
 
 
 def discover_prompt(liked: list[str], watched: list[str], sectors: list[str], cfg=None, profile: dict | None = None,
                     count: int = 15, industries: list[str] | None = None, kinds: list[str] | None = None,
-                    local: bool = False, avoid: list[str] | None = None) -> str:
-    titles = ", ".join(persona._titles(cfg)[:6])
+                    local: bool = False, avoid: list[str] | None = None, boards: int = 6,
+                    avoid_boards: list[str] | None = None) -> str:
+    titles = ", ".join(persona._titles(cfg)[:8])
+    related = [str(t).strip() for t in (((cfg or {}).get("search") or {}).get("titles") or {}).get("adjacent") or []
+               if str(t).strip()][:6] if cfg is not None else []
+    roles = ""
+    if titles:
+        roles = f"The roles they want: {titles}." + (f" Related roles they would also take: {', '.join(related)}." if related else "") + "\n"
     where = ""
     if cfg is not None:
         s = cfg.get("search") or {}
@@ -511,23 +558,32 @@ def discover_prompt(liked: list[str], watched: list[str], sectors: list[str], cf
     areas = [a["name"] for a in ((cfg or {}).get("search") or {}).get("areas") or []] if cfg is not None else []
     asks = []
     if industries:
-        asks.append(f"Spread the companies across these industries, a few in each, and use the industry as the sector label: {', '.join(industries)}.")
+        asks.append(f"Spread the employers across these industries, a few in each, and use the industry as the sector label: {', '.join(industries)}.")
     if kinds:
         asks.append("Kinds of employer to include: " + "; ".join(EMPLOYER_KINDS[k] for k in kinds if k in EMPLOYER_KINDS) + ".")
     else:
-        asks.append("Mix big and small employers: well-known names and smaller companies people overlook.")
+        asks.append("Mix big and small employers: well-known names and smaller ones people overlook.")
+    asks.append(_higher_ed_ask(kinds))
     if local and areas:
         asks.append(f"Include well-known employers headquartered in, or with a large office in, {'; '.join(areas)}, "
                     "and say which area in the reason.")
     extra = "\n".join(asks)
     shown = ", ".join((avoid or [])[:300])
-    return f"""Suggest companies a job seeker should watch for openings. {persona.about(cfg, "They") or "They want " + persona.summary(cfg) + "."}
-{who}
-{where}Companies whose roles scored well for them: {", ".join(liked) or "(none yet)"}
+    shown_boards = ", ".join((avoid_boards or [])[:80])
+    board_ask = ""
+    if boards:
+        board_ask = f"""
+
+Also suggest {boards} job boards where roles like these are posted: niche, industry or sector boards and professional-association job boards (for example a higher-education board when colleges fit, a public-sector board when government fits, a nonprofit board when nonprofits fit, a specialist board for the field). Not the general job sites everyone already knows (LinkedIn, Indeed, Glassdoor, ZipRecruiter, Monster, CareerBuilder, SimplyHired). Give each board's home page URL (https), what it lists in a few words, and one sentence on why it fits these roles. Only boards you are confident exist and still run.{chr(10) + "Boards already suggested (do not repeat these): " + shown_boards if shown_boards else ""}"""
+    else:
+        board_ask = "\n\nNo job boards this time: return an empty job_boards list."
+    return f"""Suggest employers a job seeker should watch for openings. {persona.about(cfg, "They") or "They want " + persona.summary(cfg) + "."}
+{roles}{who}
+{where}Employers whose roles scored well for them: {", ".join(liked) or "(none yet)"}
 Already watched (do not suggest these): {", ".join(watched) or "(none)"}
 {"Already suggested before (do not repeat these): " + shown + chr(10) if shown else ""}{"" if industries else "Sectors to cover, most wanted first: " + (", ".join(sectors) or "(not stated: use their background)") + chr(10)}{extra}
 
-Suggest {count} real companies that hire for {titles or "these roles"} and would value this background. Prefer companies that post their own openings on a public careers page. Give the main web domain (for example "example.com"), a short sector label, and one sentence on why. Only companies you are confident exist and are still operating."""
+Suggest {count} real employers that hire for {titles or "these roles"} and would value this background. Prefer employers that post their own openings on a public careers page. For each, give the main web domain (for example "example.com" or "example.edu"), a short sector label, its employer_type (company, higher_ed, government or nonprofit), and one sentence on why. Only employers you are confident exist and are still operating.{board_ask}"""
 
 
 # ---- Funding and exit stage -------------------------------------------------------------

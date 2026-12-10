@@ -34,24 +34,33 @@
     <div class="wiz-choices">{% for key, p in providers.items() if p.kind == "api" and not p.free_tier %}{{ choice(key, p) }}{% endfor %}</div>
   </details>
 
+  {% macro cmd(id, text, label="") %}<div class="wiz-cmd">{% if label %}<span class="wiz-cmd-label">{{ label }}</span>{% endif %}<code id="cmd-{{ id }}">{{ text }}</code><button class="btn small ghost" type="button" data-copy="#cmd-{{ id }}" aria-label="Copy the command {{ text }}">Copy</button></div>{% endmacro %}
   <div class="card" id="ai-panel" hidden>
     <div data-for="claude_code" hidden>
       <h3>Claude plan</h3>
-      <ol class="wiz-list"><li>Install Claude Code from <a href="https://claude.com/claude-code" target="_blank" rel="noopener">claude.com/claude-code</a>.</li>
-      <li>Open a terminal, run <code>claude</code>, type <code>/login</code> and sign in with your Claude account.</li>
+      <ol class="wiz-list"><li>Install Claude Code. Open a terminal (on a Mac: Terminal; on Windows: PowerShell), paste the line for your computer and press Return:
+        {{ cmd("cc-mac", "curl -fsSL https://claude.ai/install.sh | bash", "Mac or Linux") }}
+        {{ cmd("cc-win", "irm https://claude.ai/install.ps1 | iex", "Windows") }}
+        <span class="sub small">Other ways to install are on <a href="https://claude.com/claude-code" target="_blank" rel="noopener">claude.com/claude-code</a>.</span></li>
+      <li>In the same terminal, start Claude Code:
+        {{ cmd("cc-run", "claude") }}</li>
+      <li>Inside Claude Code, type this and sign in with your Claude account:
+        {{ cmd("cc-login", "/login") }}</li>
       <li>Come back here and press Test connection.</li></ol>
     </div>
     <div data-for="codex_cli" hidden>
       <h3>ChatGPT plan</h3>
       <ol class="wiz-list"><li>Install OpenAI's Codex command-line tool (see OpenAI's Codex documentation for the install command).</li>
-      <li>Open a terminal, run <code>codex login</code> and choose to sign in with your ChatGPT account.</li>
+      <li>Open a terminal, run this and choose to sign in with your ChatGPT account:
+        {{ cmd("codex-login", "codex login") }}</li>
       <li>Come back here and press Test connection.</li></ol>
       <p class="sub small">This connection was written from OpenAI's documentation and has not been run against the real tool. The test below and the trial at the last step will tell you whether it works on your computer. If it does not, an OpenAI API key does the same job.</p>
     </div>
     <div data-for="gemini_cli" hidden>
       <h3>Google account</h3>
       <ol class="wiz-list"><li>Install Google's Gemini command-line tool (see Google's Gemini CLI documentation for the install command).</li>
-      <li>Open a terminal, run <code>gemini</code> once and sign in with your Google account.</li>
+      <li>Open a terminal, run this once and sign in with your Google account:
+        {{ cmd("gemini-run", "gemini") }}</li>
       <li>Come back here and press Test connection.</li></ol>
       <p class="sub small">This connection was written from Google's documentation and has not been run against the real tool. The test below and the trial at the last step will tell you whether it works on your computer. If it does not, a Gemini API key does the same job.</p>
     </div>
@@ -65,7 +74,8 @@
     <div data-for="ollama" hidden>
       <h3>Ollama</h3>
       <ol class="wiz-list"><li>Install Ollama from <a href="https://ollama.com" target="_blank" rel="noopener">ollama.com</a> and start it.</li>
-      <li>Download a model in a terminal, for example <code>ollama pull</code> followed by a model name from Ollama's library. Pick the largest one your computer runs comfortably: small models often fail the fact-check or invent details.</li>
+      <li>Download a model in a terminal: type this, then a space and a model name from Ollama's library, and press Return.
+        {{ cmd("ollama-pull", "ollama pull") }} Pick the largest one your computer runs comfortably: small models often fail the fact-check or invent details.</li>
       <li>Press Test connection.</li></ol>
     </div>
     <div data-for="lmstudio" hidden>

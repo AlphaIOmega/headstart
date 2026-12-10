@@ -1087,6 +1087,7 @@ def make_app(cfg: Config, worker=None, scanner=None) -> FastAPI:
         for b in boards:
             b["health"] = coverage.health(b, cfg)
         return page(request, "sources.html", nav=nav, boards=boards, msg=msg, suggestions=discovery.open_suggestions(),
+                    job_boards=discovery.job_boards(),
                     cov=coverage.summary(cfg),
                     companies_by_board={(c.get("source"), c.get("board")): c["name"] for c in companies},
                     unresolved=[c for c in companies if not (c.get("source") and c.get("board"))],

@@ -817,7 +817,9 @@ def test_industries_then_a_wider_company_search(cfg):
     db.insert("suggestions", {"kind": "company", "company": "Old Pick", "status": "dismissed", "created_at": ob.now_iso()})
     assert discovery.from_ai(cfg, eng, count=40) == 1
     prompt = eng.calls[-1][1]
-    assert "Suggest 40 real companies" in prompt and "Insurance" in prompt and "startups" in prompt
+    assert "Suggest 40 real employers" in prompt and "Insurance" in prompt and "startups" in prompt
+    assert "universities" in prompt and "Colleges and universities were asked for" in prompt, \
+        "the old 'public' kind (government and universities) still asks for both"
     assert "Denver" in prompt and "Old Pick" in prompt, "local employers asked for; earlier suggestions not repeated"
     assert prompts_more.discover_prompt([], [], ["Retail"], cfg).count("Sectors to cover") == 1, "no choice: background sectors"
 
@@ -828,7 +830,8 @@ def test_companies_page_sends_the_choices(cfg, monkeypatch):
     c = TestClient(make_app(cfg))
     db.kv_set("discover:industries", [{"name": "Insurance", "why": "", "from_background": False}])
     page = c.get("/setup/companies").text
-    assert "Insurance" in page and "Big tech" in page and "Find about 40 companies" in page
+    assert "Insurance" in page and "Big tech" in page and "Find about 40 employers and job boards" in page
+    assert "Colleges and universities" in page and "Government and universities" not in page
     c.post("/setup/companies/suggest", data={"how": "ai", "industry": ["Insurance"], "own": "Aerospace, Sports", "kind": ["bigtech", "bogus"]})
     for _ in range(50):
         if seen:
@@ -842,3 +845,152 @@ def test_companies_page_sends_the_choices(cfg, monkeypatch):
             break
         time.sleep(0.05)
     assert seen["choice"]["industries"] == ["Insurance", "Aerospace", "Sports"], "More like these repeats the last choice"
+
+
+# ---- 0.5.1: colleges and universities, and job boards ---------------------------------------------
+
+def _discover(out):
+    return lambda p: out
+
+
+def test_ai_decides_on_colleges_and_suggests_job_boards(cfg):
+    cfg["search"]["titles"]["adjacent"] = ["Implementation Consultant"]
+    eng = MockEngine(cfg, {"discover": _discover({
+        "companies": [{"name": "Acme Health", "domain": "acme.example", "sector": "Healthcare", "employer_type": "company", "why": "x"},
+                      {"name": "Example State University", "domain": "example.edu", "sector": "Higher education",
+                       "employer_type": "higher_ed", "why": "Central IT"},
+                      {"name": "Odd Type Inc", "domain": "odd.example", "sector": "Retail", "employer_type": "spaceship", "why": "x"}],
+        "job_boards": [{"name": "Example Higher Ed Jobs", "url": "https://www.edjobs.example.org/", "focus": "college jobs", "why": "Staff roles"},
+                       {"name": "LinkedIn", "url": "https://www.linkedin.com/jobs", "focus": "everything", "why": "big"},
+                       {"name": "Indeed", "url": "indeed.com", "focus": "everything", "why": "big"},
+                       {"name": "Sneaky", "url": "javascript:alert(1)", "focus": "", "why": ""},
+                       {"name": "No dot", "url": "https://localhost", "focus": "", "why": ""},
+                       {"name": "Bare Domain Board", "url": "nicheboard.example.com", "focus": "field jobs", "why": "Niche"}],
+        "higher_ed": {"relevant": True, "why": "Universities run large IT and analytics offices."}})})
+    assert discovery.from_ai(cfg, eng, choice={}) == 5          # three employers + two usable boards
+    prompt = eng.calls[-1][1]
+    assert "The roles they want:" in prompt and "Implementation Consultant" in prompt, "setup's titles lead the ask"
+    assert "decide whether they hire people for these roles" in prompt, "no kinds ticked: the AI decides on colleges"
+    assert "job boards" in prompt and "LinkedIn, Indeed" in prompt
+    rows = {r["company"]: r for r in db.q("SELECT * FROM suggestions")}
+    assert rows["Example State University"]["payload"]["employer_type"] == "higher_ed"
+    assert rows["Odd Type Inc"]["payload"]["employer_type"] == "company", "unknown types fall back to company"
+    boards = {r["company"]: r for r in rows.values() if r["kind"] == "job_board"}
+    assert set(boards) == {"Example Higher Ed Jobs", "Bare Domain Board"}, "general sites and unsafe links are dropped"
+    assert boards["Example Higher Ed Jobs"]["domain"] == "edjobs.example.org"
+    assert boards["Bare Domain Board"]["payload"]["url"] == "https://nicheboard.example.com"
+    assert discovery.higher_ed()["relevant"] is True
+    # asking again names the earlier boards, and the same board (by host) is never suggested twice
+    assert discovery.from_ai(cfg, eng, choice={}) == 0
+    assert "Boards already suggested (do not repeat these): " in eng.calls[-1][1]
+
+
+def test_kinds_steer_colleges_in_or_out():
+    p = prompts_more.discover_prompt([], [], [], kinds=["startup"])
+    assert "Do not include colleges or universities" in p
+    p = prompts_more.discover_prompt([], [], [], kinds=["highered"])
+    assert "Colleges and universities were asked for" in p and "colleges, universities, community colleges" in p
+    assert "empty job_boards list" in prompts_more.discover_prompt([], [], [], boards=0)
+
+
+def test_old_public_kind_reads_as_government_and_colleges(cfg):
+    db.kv_set("discover:prefs", {"kinds": ["startup", "public"]})
+    assert discovery.prefs()["kinds"] == ["startup", "government", "highered"]
+
+
+def test_keep_job_boards_in_setup_and_sources(cfg, monkeypatch):
+    c = TestClient(make_app(cfg))
+    ids = [db.insert("suggestions", {"kind": "job_board", "company": n, "domain": d, "sector": "college jobs",
+                                     "reason": "AI suggestion", "payload": {"url": "https://" + d, "why": "fits"},
+                                     "created_at": ob.now_iso()})
+           for n, d in (("Board A", "a.example.org"), ("Board B", "b.example.org"))]
+    db.insert("suggestions", {"kind": "company", "company": "Example State University", "domain": "example.edu",
+                              "sector": "Higher education", "reason": "AI", "payload": {"employer_type": "higher_ed"},
+                              "created_at": ob.now_iso()})
+    db.kv_set("discover:higher_ed", {"relevant": True, "why": "Universities hire analysts."})
+    page = c.get("/setup/companies").text
+    assert "Board A" in page and 'href="https://a.example.org"' in page and 'rel="noopener noreferrer"' in page
+    assert "College or university" in page and "Universities hire analysts." in page
+    r = c.post("/setup/companies/boards", data={"bid": [str(ids[0])], "shown": [str(i) for i in ids]}, follow_redirects=False)
+    assert r.status_code == 303 and "Kept%201%20job%20board" in r.headers["location"]
+    assert [b["name"] for b in discovery.job_boards()] == ["Board A"]
+    assert db.scalar("SELECT status FROM suggestions WHERE id=?", (ids[1],)) == "dismissed", "unticked boards are let go"
+    page = c.get("/sources").text
+    assert 'data-pane="jobboards"' in page and "Board A" in page
+    r = c.post(f"/sources/jobboards/{ids[0]}/remove", follow_redirects=False)
+    assert r.headers["location"].startswith("/sources?msg=") and r.headers["location"].endswith("#jobboards"), \
+        "the message goes before the tab, or the server never sees it"
+    assert discovery.job_boards() == []
+
+
+def test_accepting_a_college_records_its_type(cfg, monkeypatch):
+    from headstart.sources import resolver
+
+    async def fake_resolve(entry, cfg):
+        return {"source": "workday", "board": "example|wd1|Careers", "count": 12}
+    monkeypatch.setattr(resolver, "resolve", fake_resolve)
+    sid = db.insert("suggestions", {"kind": "company", "company": "Example State University", "domain": "example.edu",
+                                    "sector": "Higher education", "reason": "AI", "payload": {"employer_type": "higher_ed"},
+                                    "created_at": ob.now_iso()})
+    discovery.accept(sid, cfg)
+    entry = next(c for c in config_mod.load_companies(cfg) if c["name"] == "Example State University")
+    assert entry["employer_type"] == "higher_ed" and entry["source"] == "workday"
+
+
+
+# ---- 0.5.1: setup fixes ------------------------------------------------------------------------
+
+def test_plan_login_commands_are_in_copyable_boxes(cfg):
+    page = TestClient(make_app(cfg)).get("/setup/ai").text
+    for cmd in ("curl -fsSL https://claude.ai/install.sh | bash", "irm https://claude.ai/install.ps1 | iex", ">claude<",
+                ">/login<", ">codex login<", ">gemini<", ">ollama pull<"):
+        assert cmd in page, cmd
+    assert page.count('class="wiz-cmd"') >= 7 and 'data-copy="#cmd-cc-login"' in page
+
+
+def test_history_page_says_linkedin_is_optional_and_how_the_export_works(cfg):
+    page = TestClient(make_app(cfg)).get("/setup/history").text
+    assert "1. Your LinkedIn profile <span class=\"sub small\">optional</span>" in page
+    assert "Download your data" in page and "up to 24 hours" in page and "Get a copy of your data" not in page
+    assert "Resumes or CVs" in page and "Up to 5 resumes or CVs" in page
+
+
+def test_five_resumes_and_five_cover_letters_at_most(cfg):
+    c = TestClient(make_app(cfg), follow_redirects=False)
+    files = [("files", (f"r{i}.txt", (RESUME + str(i)).encode(), "text/plain")) for i in range(7)]
+    loc = c.post("/setup/history/upload", data={"kind": "resume"}, files=files).headers["location"].replace("%20", " ")
+    assert [s["name"] for s in ob.sources() if s["kind"] == "resume"] == [f"r{i}.txt" for i in range(5)]
+    assert "r5.txt was not added" in loc and "r6.txt was not added" in loc
+    page = c.get("/setup/history").text
+    assert "You have added 5 resumes or CVs, the limit" in page and "Choose resume or CV files" not in page
+    # the same file again replaces itself; a pasted resume does not fit
+    assert "Added r0.txt" in c.post("/setup/history/upload", data={"kind": "resume"},
+                                    files=[("files", ("r0.txt", RESUME.encode(), "text/plain"))]).headers["location"].replace("%20", " ")
+    from urllib.parse import unquote
+    loc = unquote(c.post("/setup/history/paste", data={"kind": "resume", "text": RESUME}).headers["location"])
+    assert "You already have 5 resumes or CVs, the limit" in loc
+    for i in range(5):
+        ob.add_source("letter", f"l{i}.txt", "Dear team, " * 10)
+    with pytest.raises(ob.Full):
+        ob.add_source("letter", "l5.txt", "Dear team, " * 10)
+    ob.add_source("pasted", "notes", "x" * 50)                      # other kinds have no limit
+    c.post("/setup/history/remove", data={"index": "0"})
+    assert ob.room_for("resume", "new.txt")
+
+
+def test_linkedin_export_can_be_added_later_with_a_reminder(cfg):
+    from headstart import today
+    c = TestClient(make_app(cfg), follow_redirects=False)
+    assert not any(a["kind"] == "linkedin_export" for a in today.queue(cfg)["actions"])
+    c.post("/setup/history/linkedin-later", data={"on": "1"})
+    assert "You requested it" in c.get("/setup/history").text and ob.linkedin_requested()
+    acts = [a for a in today.queue(cfg)["actions"] if a["kind"] == "linkedin_export"]
+    assert acts and acts[0]["href"] == "/setup/history" and "24 hours" in acts[0]["detail"]
+    c.post("/setup/history/upload", data={"kind": "linkedin"},
+           files=[("files", ("Basic_LinkedInDataExport.zip", export_zip(), "application/zip"))])
+    assert ob.linkedin_requested() is None, "the export arrived: no more reminders"
+    assert not any(a["kind"] == "linkedin_export" for a in today.queue(cfg)["actions"])
+    db.kv_del("setup:linkedin")
+    c.post("/setup/history/linkedin-later", data={"on": "1"})
+    c.post("/setup/history/linkedin-later", data={"on": "0"})
+    assert ob.linkedin_requested() is None

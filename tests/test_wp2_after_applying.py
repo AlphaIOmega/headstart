@@ -60,7 +60,7 @@ def test_a_suggested_reply_is_confirmed_where_the_application_is(cfg, c):
     assert "Confirm: interview" in html and "Choose a different application" not in html  # only one application
     assert db.job(job_id)["outcome"] is None                                # nothing changed by showing it
     r = c.post(f"/replies/{eid}/confirm", data={"back": f"/job/{job_id}#track"})
-    assert r.headers["location"].startswith(f"/job/{job_id}#track")
+    assert r.headers["location"].startswith(f"/job/{job_id}?msg=") and r.headers["location"].endswith("#track")
     assert db.job(job_id)["outcome"] == "interview"
     assert any(t["what"].startswith("Reply you confirmed") for t in timeline.build(db.job(job_id), cfg)["past"])
 
@@ -73,7 +73,7 @@ def test_dismiss_changes_nothing_and_a_reply_can_move_to_another_application(cfg
     assert db.job(a)["outcome"] is None and db.q1("SELECT status FROM emails WHERE id=?", (e1,))["status"] == "dismissed"
     e2 = reply(a, subject="two")
     r = c.post(f"/replies/{e2}/reassign", data={"job_id": b, "back": f"/job/{a}#track"})
-    assert r.headers["location"].startswith(f"/job/{b}#track")
+    assert r.headers["location"].startswith(f"/job/{b}?msg=") and r.headers["location"].endswith("#track")
     assert db.job(a)["outcome"] is None and db.job(b)["outcome"] is None   # moved, not confirmed
     assert "A reply to confirm" in c.get(f"/job/{b}").text
     assert c.post(f"/replies/{e2}/dismiss", data={"back": "https://evil.example/"}).headers["location"].startswith("/replies")

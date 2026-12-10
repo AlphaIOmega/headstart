@@ -48,8 +48,9 @@ FEATURES = [
 
 
 def _back(path: str, msg: str = "") -> RedirectResponse:
+    path, hash_, frag = path.partition("#")          # the message goes before "#tab", or the server never sees it
     sep = "&" if "?" in path else "?"
-    return RedirectResponse(path + (f"{sep}msg={quote(msg)}" if msg else ""), status_code=303)
+    return RedirectResponse(path + (f"{sep}msg={quote(msg)}" if msg else "") + hash_ + frag, status_code=303)
 
 
 def _json_error(e: Exception, status: int = 400) -> JSONResponse:
@@ -343,7 +344,7 @@ def register(app: FastAPI, h) -> None:
     def history(request: Request, msg: str = ""):
         ident = ob.typed_identity(cfg)
         return wiz(request, "history", msg, sources=ob.sources(), linkedin=ident.get("linkedin") or "",
-                   export=ob.linkedin_export(), connected=provider(cfg) != "none", label=engine_label(cfg),
+                   export=ob.linkedin_export(), requested=ob.linkedin_requested(), limits=ob.MAX_PER_KIND, connected=provider(cfg) != "none", label=engine_label(cfg),
                    draft=bool(ob.draft()), has_bank=bool(load_profile(cfg).get("experiences")),
                    notes=db.kv_get("setup:notes") or [], state=bg_state("setup-read"))
 
@@ -355,6 +356,9 @@ def register(app: FastAPI, h) -> None:
             if not f.filename:
                 continue
             cap = ob.MAX_ARCHIVE if f.filename.lower().endswith(".zip") else ob.MAX_UPLOAD
+            if not f.filename.lower().endswith(".zip") and not ob.room_for(kind, f.filename):
+                problems.append(f"{f.filename} was not added. " + ob.full_message(kind))
+                continue
             data = await f.read(cap + 1)                 # never more than one byte past the limit
             try:
                 if f.filename.lower().endswith(".zip"):
@@ -369,7 +373,7 @@ def register(app: FastAPI, h) -> None:
                             ob.remove_source(i)
                     ob.add_source(kind, f.filename, text)
                     added.append(f.filename)
-            except ob.Unreadable as e:
+            except (ob.Unreadable, ob.Full) as e:
                 problems.append(str(e))
         msg = ("Added " + ", ".join(added) + ". " if added else "") + " ".join(problems)
         return _back("/setup/history", msg or "Choose a file first.")
@@ -379,9 +383,19 @@ def register(app: FastAPI, h) -> None:
         if len(text.strip()) < 40:
             return _back("/setup/history", "Paste a little more than that.")
         kind = kind if kind in ("linkedin", "resume", "letter", "pasted") else "pasted"
-        ob.add_source(kind, name.strip() or {"linkedin": "LinkedIn profile (pasted)", "letter": "Cover letter (pasted)",
-                                             "resume": "Resume (pasted)"}.get(kind, "Pasted text"), text)
+        try:
+            ob.add_source(kind, name.strip() or {"linkedin": "LinkedIn profile (pasted)", "letter": "Cover letter (pasted)",
+                                                 "resume": "Resume (pasted)"}.get(kind, "Pasted text"), text)
+        except ob.Full as e:
+            return _back("/setup/history", str(e))
         return _back("/setup/history", "Added.")
+
+    @app.post("/setup/history/linkedin-later")
+    def history_linkedin_later(on: str = Form("1")):
+        """The person asked LinkedIn for their data export: remind them on Today until it is added."""
+        ob.set_linkedin_requested(on == "1")
+        return _back("/setup/history", "Noted. Today will remind you to add the export when it arrives." if on == "1"
+                     else "No more reminders about the LinkedIn export.")
 
     @app.post("/setup/history/remove")
     def history_remove(index: int = Form(-1), export: str = Form("")):
@@ -522,6 +536,8 @@ def register(app: FastAPI, h) -> None:
         watched = load_companies(cfg)
         from ..prompts_more import EMPLOYER_KINDS
         return wiz(request, "companies", msg, suggestions=[s for s in sug if s["kind"] == "company"],
+                   board_sugs=[s for s in sug if s["kind"] == "job_board"], kept_boards=discovery.job_boards(),
+                   higher_ed=discovery.higher_ed(),
                    industries=db.kv_get("discover:industries") or [], prefs=discovery.prefs(), kinds=EMPLOYER_KINDS,
                    areas=[a["name"] for a in cfg["search"].get("areas") or []], role=persona.role(cfg) or "your kind of role",
                    packs=[{**p, "count": len(p["companies"])} for p in discovery.packs()],
@@ -592,6 +608,25 @@ def register(app: FastAPI, h) -> None:
         db.kv_set("setup:progress", {"done": 0, "total": len(ids)})
         run_bg("setup-companies", lambda: add_many(ids))
         return _back("/setup/companies")
+
+    @app.post("/setup/companies/boards")
+    async def companies_boards(request: Request):
+        """Keep the ticked job boards; the others shown with them are let go (not suggested again)."""
+        form = await request.form()
+        keep = {int(x) for x in form.getlist("bid") if str(x).isdigit()}
+        shown = {int(x) for x in form.getlist("shown") if str(x).isdigit()}
+        kept = 0
+        for sid in sorted(shown | keep):
+            row = db.q1("SELECT kind, status FROM suggestions WHERE id=?", (sid,))
+            if not row or row["kind"] != "job_board" or row["status"] != "open":
+                continue
+            if sid in keep:
+                discovery.accept(sid, cfg)
+                kept += 1
+            else:
+                discovery.dismiss(sid)
+        return _back("/setup/companies", f"Kept {kept} job board{'s' if kept != 1 else ''}. They are under Sources → Job boards."
+                     if kept else "No job boards kept.")
 
     @app.post("/setup/companies/dismiss")
     def companies_dismiss():

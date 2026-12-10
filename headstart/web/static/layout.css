@@ -360,6 +360,10 @@ body[data-motion="0"] .lg-dot::after { animation: none; opacity: 0; }
 @media (prefers-reduced-motion: reduce) { .wiz-spin { animation-duration: 2.4s; } }
 .wiz-good { color: var(--fresh); font-weight: 600; } .wiz-bad { color: var(--bad); font-weight: 600; } .wiz-wait { color: var(--ink-2); }
 .wiz-code { display: inline-block; margin: .3rem .4rem .1rem 0; padding: .3rem .55rem; border-radius: 7px; border: 1px solid var(--line); font-size: .92rem; user-select: all; overflow-wrap: anywhere; }
+.wiz-cmd { display: flex; align-items: center; gap: .6rem; margin: .4rem 0 .2rem; padding: .45rem .5rem .45rem .8rem; border-radius: 9px; border: 1px solid var(--line); background: var(--paper); }
+.wiz-cmd code { flex: 1; min-width: 0; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: .9rem; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; background: none; padding: 0; }
+.wiz-cmd-label { flex: none; font-size: .74rem; font-weight: 600; color: var(--ink-2); text-transform: uppercase; letter-spacing: .04em; min-width: 5.8rem; }
+.wiz-cmd .btn { flex: none; }
 .wiz-set { border: 0; padding: 0; margin: 1rem 0 0; }
 .wiz-set legend { font-weight: 600; font-size: .9rem; padding: 0; }
 .wiz-toggle { align-items: flex-start; padding: .55rem 0; margin: 0 !important; border-top: 1px solid var(--line-2); color: var(--ink); }

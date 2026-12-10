@@ -21,8 +21,9 @@ log = logging.getLogger(__name__)
 
 
 def _back(path: str, msg: str = "") -> RedirectResponse:
+    path, hash_, frag = path.partition("#")          # the message goes before "#tab", or the server never sees it
     sep = "&" if "?" in path else "?"
-    return RedirectResponse(path + (f"{sep}msg={quote(msg)}" if msg else ""), status_code=303)
+    return RedirectResponse(path + (f"{sep}msg={quote(msg)}" if msg else "") + hash_ + frag, status_code=303)
 
 
 def _ai_error(e: Exception) -> JSONResponse:
@@ -510,7 +511,7 @@ def register(app: FastAPI, h) -> None:
     def suggest(how: str = Form("seed")):
         if how == "ai":
             run_bg("discover", lambda: discovery.from_ai(cfg, engine()))
-            return _back("/sources#suggestions", "Asking the AI for companies; about 30 seconds. Refresh to see them.")
+            return _back("/sources#suggestions", "Asking the AI for employers and job boards; about 30 seconds. Refresh to see them.")
         n = discovery.from_seed(cfg) + discovery.from_history(cfg)
         return _back("/sources#suggestions", f"{n} new suggestion{'s' if n != 1 else ''}.")
 
@@ -529,6 +530,11 @@ def register(app: FastAPI, h) -> None:
     def suggestion_dismiss(sid: int):
         discovery.dismiss(sid)
         return _back("/sources#suggestions")
+
+    @app.post("/sources/jobboards/{sid}/remove")
+    def jobboard_remove(sid: int):
+        discovery.drop_board(sid)
+        return _back("/sources#jobboards", "Taken off your job boards list.")
 
     @app.post("/sources/remove")
     def source_remove(name: str = Form(...)):

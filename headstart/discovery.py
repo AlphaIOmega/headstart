@@ -52,6 +52,8 @@ def _suggest(cfg: Config, name: str, domain: str, sector: str, reason: str, kind
         return False
     if db.scalar("SELECT id FROM suggestions WHERE kind=? AND company=?", (kind, name)):
         return False
+    if kind == "job_board" and domain and db.scalar("SELECT id FROM suggestions WHERE kind='job_board' AND domain=?", (domain,)):
+        return False
     db.insert("suggestions", {"kind": kind, "company": name, "domain": domain, "sector": sector, "reason": reason,
                               "payload": payload, "created_at": now_iso()})
     return True
@@ -115,31 +117,108 @@ def industries(cfg: Config, engine) -> list[dict]:
 
 
 def prefs() -> dict:
-    """What the person last asked for on the companies page: {industries, kinds, local}."""
-    return db.kv_get("discover:prefs") or {}
+    """What the person last asked for on the companies page: {industries, kinds, local}.
+    Before 0.5.1 one kind, "public", meant government and universities together; it reads as both."""
+    p = dict(db.kv_get("discover:prefs") or {})
+    kinds = list(p.get("kinds") or [])
+    if "public" in kinds:
+        i = kinds.index("public")
+        kinds[i:i + 1] = [k for k in ("government", "highered") if k not in kinds]
+        p["kinds"] = kinds
+    return p
 
 
-def from_ai(cfg: Config, engine, choice: dict | None = None, count: int = 15) -> int:
-    """Ask the AI for companies. `choice` narrows it: {industries: [...], kinds: [...], local: bool}.
-    Companies already watched or suggested before (open, added or dismissed) are not asked for again,
-    so asking twice brings new names."""
-    from .prompts_more import DISCOVER_SCHEMA, discover_prompt
+def board_url(raw: str) -> str:
+    """A suggested job board's address, or "" when it is not a plain web address worth showing.
+    The AI's answer is untrusted: only http(s) links to a real-looking host, and never the general
+    job sites (Headstart does not read those, and the person knows them already)."""
+    from urllib.parse import urlsplit
+    from .prompts_more import GENERAL_BOARDS
+    url = " ".join(str(raw or "").split())
+    if url and "://" not in url:
+        url = "https://" + url
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return ""
+    host = (parts.hostname or "").lower()
+    if parts.scheme not in ("http", "https") or "." not in host or " " in url or len(url) > 300:
+        return ""
+    if any(host == g.rstrip(".") or host.startswith(g) or ("." + g) in ("." + host) for g in GENERAL_BOARDS):
+        return ""
+    return url
+
+
+def board_host(url: str) -> str:
+    from urllib.parse import urlsplit
+    host = (urlsplit(url).hostname or "").lower()
+    return host[4:] if host.startswith("www.") else host
+
+
+def job_boards() -> list[dict]:
+    """Job boards the person kept: [{id, name, url, focus, why}]. Headstart does not read these; they are
+    a list for the person to check, or to set an email alert on."""
+    out = []
+    for r in db.q("SELECT * FROM suggestions WHERE kind='job_board' AND status='added' ORDER BY company"):
+        p = r.get("payload") or {}
+        out.append({"id": r["id"], "name": r["company"], "url": p.get("url") or "", "focus": r.get("sector") or "",
+                    "why": p.get("why") or ""})
+    return out
+
+
+def drop_board(sid: int) -> None:
+    """Take a job board off the kept list (it is not suggested again)."""
+    db.x("UPDATE suggestions SET status='dismissed', updated_at=? WHERE id=? AND kind='job_board'", (now_iso(), sid))
+
+
+def higher_ed() -> dict:
+    """The AI's last word on whether colleges and universities hire for the person's roles: {relevant, why}."""
+    return db.kv_get("discover:higher_ed") or {}
+
+
+def from_ai(cfg: Config, engine, choice: dict | None = None, count: int = 15, boards: int = 6) -> int:
+    """Ask the AI for employers and job boards. `choice` narrows it: {industries: [...], kinds: [...], local: bool}.
+    Colleges and universities are included when the AI judges they hire for the person's roles (or when
+    asked for). Employers and boards already watched or suggested before (open, added or dismissed) are not
+    asked for again, so asking twice brings new names. Returns the number of new suggestions."""
+    from .prompts_more import DISCOVER_SCHEMA, EMPLOYER_TYPES, discover_prompt
     liked = [r["company"] for r in db.q("SELECT company, MAX(fit_score) s FROM jobs WHERE fit_score>=60 "
                                         "GROUP BY company ORDER BY s DESC LIMIT 15")]
     names = [c["name"] for c in load_companies(cfg)]
     before = [r["company"] for r in db.q("SELECT company FROM suggestions WHERE kind='company' ORDER BY id DESC LIMIT 300")]
+    before_boards = [r["company"] for r in db.q("SELECT company FROM suggestions WHERE kind='job_board' ORDER BY id DESC LIMIT 80")]
     choice = choice if choice is not None else prefs()
     from . import persona
     from .config import load_profile
     out = engine.call("discover", discover_prompt(liked, names, persona.sectors(cfg), cfg, load_profile(cfg), count=count,
                                                   industries=choice.get("industries") or None, kinds=choice.get("kinds") or None,
-                                                  local=bool(choice.get("local")), avoid=before),
+                                                  local=bool(choice.get("local")), avoid=before, boards=boards,
+                                                  avoid_boards=before_boards),
                       DISCOVER_SCHEMA, model=cfg["ai"]["models"].get("discover", "sonnet"))
+    he = out.get("higher_ed")
+    if isinstance(he, dict) and "relevant" in he:
+        db.kv_set("discover:higher_ed", {"relevant": bool(he.get("relevant")),
+                                         "why": " ".join(str(he.get("why") or "").split())[:200], "at": now_iso()})
     n = 0
     for c in out.get("companies") or []:
-        if c.get("name"):
-            n += _suggest(cfg, c["name"].strip(), (c.get("domain") or "").strip().lower(), c.get("sector") or "",
-                          "AI suggestion (unverified until its board is found): " + (c.get("why") or ""))
+        if not isinstance(c, dict) or not str(c.get("name") or "").strip():
+            continue
+        kind = str(c.get("employer_type") or "company").strip().lower()
+        kind = kind if kind in EMPLOYER_TYPES else "company"
+        n += _suggest(cfg, c["name"].strip(), (c.get("domain") or "").strip().lower(), c.get("sector") or "",
+                      "AI suggestion (unverified until its board is found): " + (c.get("why") or ""),
+                      payload={"employer_type": kind})
+    for b in (out.get("job_boards") or [])[:max(boards, 0) + 4]:
+        if not isinstance(b, dict):
+            continue
+        name = " ".join(str(b.get("name") or "").split())[:60]
+        url = board_url(b.get("url") or "")
+        if not name or not url:
+            continue
+        why = " ".join(str(b.get("why") or "").split())[:240]
+        n += _suggest(cfg, name, board_host(url), " ".join(str(b.get("focus") or "").split())[:60],
+                      "AI suggestion (check it is the board you expect): " + why, kind="job_board",
+                      payload={"url": url, "why": why})
     return n
 
 
@@ -171,6 +250,12 @@ def accept(sid: int, cfg: Config, tier: str = "normal", dry_run: bool = False) -
         db.x("UPDATE suggestions SET status='added', updated_at=? WHERE id=?", (now_iso(), sid))
         return msg
 
+    if s["kind"] == "job_board":
+        from . import persona
+        if dry_run:
+            return f"Dry run, nothing written. Would have kept {s['company']} on your job boards list."
+        db.x("UPDATE suggestions SET status='added', updated_at=? WHERE id=?", (now_iso(), sid))
+        return f"Kept {s['company']} on your job boards list (Sources → Job boards). {persona.app_name(cfg)} does not read it; check it or set an email alert there."
     if s["kind"] == "board_move":
         p = s.get("payload") or {}
         if p.get("source") not in SOURCE_NAMES or not str(p.get("board") or "").strip():
@@ -188,6 +273,9 @@ def accept(sid: int, cfg: Config, tier: str = "normal", dry_run: bool = False) -
         entry["domain"] = s["domain"]
     if s.get("sector"):
         entry["sector"] = sector_label(s["sector"], cfg)
+    etype = (s.get("payload") or {}).get("employer_type") if isinstance(s.get("payload"), dict) else None
+    if etype and etype != "company":
+        entry["employer_type"] = etype
     try:
         hit = asyncio.run(resolve(entry, cfg))
     except Exception as e:

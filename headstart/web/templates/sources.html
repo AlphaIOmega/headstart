@@ -6,7 +6,7 @@
 <div class="phead">{{ ic.tile("sources") }}<div class="ptext"><h1>Sources</h1><p class="sub">Where roles come from: boards watched, suggestions, and roles you add yourself.</p></div></div>
 
 <div class="tabset" id="sources">
-  <nav class="seg" aria-label="Sources"><button data-tab="add">{{ ic.i("inbox", 17) }}Add a role</button><button data-tab="watch">{{ ic.i("companies", 17) }}Watch a company</button><button data-tab="suggestions">{{ ic.i("spark", 17) }}Suggestions</button><button data-tab="boards">{{ ic.i("sources", 17) }}Boards</button>{% if unresolved %}<a class="segl" href="/careers">{{ ic.i("pin", 17) }}Careers pages<span class="badge">{{ unresolved|length }}</span></a>{% endif %}</nav>
+  <nav class="seg" aria-label="Sources"><button data-tab="add">{{ ic.i("inbox", 17) }}Add a role</button><button data-tab="watch">{{ ic.i("companies", 17) }}Watch a company</button><button data-tab="suggestions">{{ ic.i("spark", 17) }}Suggestions</button><button data-tab="boards">{{ ic.i("sources", 17) }}Boards</button><button data-tab="jobboards">{{ ic.i("pin", 17) }}Job boards{% if job_boards %}<span class="badge">{{ job_boards|length }}</span>{% endif %}</button>{% if unresolved %}<a class="segl" href="/careers">{{ ic.i("pin", 17) }}Careers pages<span class="badge">{{ unresolved|length }}</span></a>{% endif %}</nav>
 <section class="pane" data-pane="add">
 <form method="post" action="/sources/job" class="card">
   <label for="url">Link to the posting</label>
@@ -38,17 +38,20 @@
 <section class="pane" data-pane="suggestions">
 <div class="actions">
   <form method="post" action="/sources/suggest"><input type="hidden" name="how" value="seed"><button class="btn small ghost">Suggest from the starter packs</button></form>
-  <form method="post" action="/sources/suggest"><input type="hidden" name="how" value="ai"><button class="btn small ghost">Ask the AI for more like my best matches</button></form>
+  <form method="post" action="/sources/suggest"><input type="hidden" name="how" value="ai"><button class="btn small ghost">Ask the AI for more employers and job boards</button></form>
 </div>
 {% for sg in suggestions %}
 <div class="card">
-  <p style="margin:0"><b>{{ sg.company }}</b>{% if sg.domain %} <small class="dim">{{ sg.domain }}</small>{% endif %}{% if sg.sector %} <small>· {{ sg.sector }}</small>{% endif %}</p>
+  {% set pl = sg.payload if sg.payload is mapping else {} %}
+  <p style="margin:0"><b>{{ sg.company }}</b>{% if sg.kind == "job_board" %} <span class="chip">Job board</span>{% elif pl.employer_type and pl.employer_type != "company" %} <span class="chip">{{ {"higher_ed": "College or university", "government": "Government", "nonprofit": "Nonprofit"}.get(pl.employer_type, pl.employer_type) }}</span>{% endif %}{% if sg.kind == "job_board" and pl.url %} <a class="small" href="{{ pl.url }}" target="_blank" rel="noopener noreferrer">{{ sg.domain or pl.url }}</a>{% elif sg.domain %} <small class="dim">{{ sg.domain }}</small>{% endif %}{% if sg.sector %} <small>· {{ sg.sector }}</small>{% endif %}</p>
   <p class="sub" style="margin:.2rem 0">{{ sg.reason }}</p>
   <div class="actions" style="margin:.3rem 0 0">
     {% if sg.kind == "board_dead" %}
       <form method="post" action="/sources/remove" data-confirm="Stop watching {{ sg.company }}?"><input type="hidden" name="name" value="{{ sg.company }}"><button class="btn small">Stop watching</button></form>
     {% elif sg.kind == "board_move" %}
       <form method="post" action="/suggestions/{{ sg.id }}/accept"><button class="btn small">Switch to the new board</button></form>
+    {% elif sg.kind == "job_board" %}
+      <form method="post" action="/suggestions/{{ sg.id }}/accept"><button class="btn small">Keep it on my job boards list</button></form>
     {% else %}
       <form method="post" action="/suggestions/{{ sg.id }}/accept" class="inline"><select name="tier" style="width:auto"><option value="hot">every 3 min</option><option value="normal" selected>every 8 min</option><option value="slow">every 30 min</option></select><button class="btn small">Find its board and watch it</button></form>
     {% endif %}
@@ -85,6 +88,19 @@
 </table>
 </div>
 
+</section>
+<section class="pane" data-pane="jobboards">
+<p class="sub">Specialist job boards for your roles. {{ app_name() }} does not read job boards (it watches employers' own boards instead), so these are yours to open now and then, or to set an email alert on. New ones come with the AI's suggestions.</p>
+{% for b in job_boards %}
+<div class="card">
+  <div class="split"><p style="margin:0"><b>{{ b.name }}</b>{% if b.focus %} <small>· {{ b.focus }}</small>{% endif %}</p>
+    <span class="inline">{% if b.url %}<a class="btn small" href="{{ b.url }}" target="_blank" rel="noopener noreferrer">Open</a>{% endif %}
+      <form method="post" action="/sources/jobboards/{{ b.id }}/remove" data-confirm="Take {{ b.name }} off your list?"><button class="btn small ghost">Remove</button></form></span></div>
+  {% if b.why %}<p class="sub" style="margin:.2rem 0 0">{{ b.why }}</p>{% endif %}
+</div>
+{% else %}
+<p class="sub">No job boards kept yet. Ask for suggestions under Suggestions, or during Setup's companies step.</p>
+{% endfor %}
 </section>
 </div>
 {% endblock %}

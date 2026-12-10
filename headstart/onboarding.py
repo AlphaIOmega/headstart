@@ -43,6 +43,8 @@ MAX_ARCHIVE = 200 * 1024 * 1024           # a LinkedIn export
 MAX_ENTRIES = 5000                        # entries in any .zip or .docx that is opened
 MAX_UNPACKED = 100 * 1024 * 1024          # what a .docx may expand to
 MAX_PAGES = 300
+MAX_PER_KIND = {"resume": 5, "letter": 5}   # resumes (or CVs) and cover letters kept for drafting the bank
+KIND_WORDS = {"resume": ("resume or CV", "resumes or CVs"), "letter": ("cover letter", "cover letters")}
 TRIAL_URL = "https://example.com/headstart-trial"
 
 ANSWER_FIELDS = [
@@ -727,7 +729,26 @@ def sources() -> list[dict]:
     return db.kv_get("setup:sources") or []
 
 
+class Full(ValueError):
+    """The person already has as many documents of this kind as Headstart keeps."""
+
+
+def room_for(kind: str, name: str = "") -> bool:
+    """Whether one more document of this kind fits. A file with the same name replaces the old one, so it always fits."""
+    cap = MAX_PER_KIND.get(kind)
+    if not cap:
+        return True
+    return sum(1 for s in sources() if s["kind"] == kind and s["name"] != name) < cap
+
+
+def full_message(kind: str) -> str:
+    _, many = KIND_WORDS.get(kind, ("document", "documents"))
+    return f"You already have {MAX_PER_KIND[kind]} {many}, the limit. Remove one to add another."
+
+
 def add_source(kind: str, name: str, text: str) -> None:
+    if not room_for(kind, name or "pasted text"):
+        raise Full(full_message(kind))
     items = [s for s in sources() if not (s["kind"] == kind and s["name"] == name)]
     items.append({"kind": kind, "name": name or "pasted text", "text": clip(text, 60000), "chars": len(text),
                   "added": now_iso()})
@@ -752,6 +773,19 @@ def linkedin_export() -> dict | None:
 
 def set_linkedin_export(li: dict) -> None:
     db.kv_set("setup:linkedin", li)
+    db.kv_del("setup:linkedin_requested")          # it arrived: no more reminders
+
+
+def linkedin_requested() -> dict | None:
+    """Set when the person asked LinkedIn for their data export and will add it later: {at}."""
+    return None if linkedin_export() else db.kv_get("setup:linkedin_requested")
+
+
+def set_linkedin_requested(on: bool) -> None:
+    if on:
+        db.kv_set("setup:linkedin_requested", {"at": now_iso()})
+    else:
+        db.kv_del("setup:linkedin_requested")
 
 
 def draft() -> dict | None:

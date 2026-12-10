@@ -1,10 +1,10 @@
 {% extends "setup_base.html" %}
 {% block step %}
-<h1>Companies to watch</h1>
-<p class="sub">{{ app_name() }} reads each company's own job board every few minutes, which is how it hears about a role before the big job sites do. Start with a handful you would be glad to work for; you can add more any time from Sources. It does not search LinkedIn or Indeed: when you find a role there, add it by its link.</p>
+<h1>Companies and job boards to watch</h1>
+<p class="sub">{{ app_name() }} reads each employer's own job board every few minutes, which is how it hears about a role before the big job sites do. Start with a handful you would be glad to work for, including colleges and universities if they hire for your roles; you can add more any time from Sources. It does not search LinkedIn or Indeed: when you find a role there, add it by its link. It also suggests specialist job boards for your roles, for you to check or set an email alert on.</p>
 
 <div id="co-state" class="card wiz-busy" role="status" data-suggest="{{ states.suggest.state if states.suggest else '' }}" data-add="{{ states.companies.state if states.companies else '' }}" {% if not ((states.suggest and states.suggest.state == "running") or (states.companies and states.companies.state == "running") or (states.industries and states.industries.state == "running")) %}hidden{% endif %}>
-  <span class="wiz-spin" aria-hidden="true"></span><span id="co-state-text">{% if states.companies and states.companies.state == "running" %}Finding each company's job board ({{ prog.done or 0 }} of {{ prog.total or "?" }})…{% elif states.industries and states.industries.state == "running" %}Asking {{ label }} which industries hire for {{ role }}. About 20 seconds…{% else %}Asking {{ label }} for about 40 companies. Up to a minute…{% endif %}</span>
+  <span class="wiz-spin" aria-hidden="true"></span><span id="co-state-text">{% if states.companies and states.companies.state == "running" %}Finding each company's job board ({{ prog.done or 0 }} of {{ prog.total or "?" }})…{% elif states.industries and states.industries.state == "running" %}Asking {{ label }} which industries hire for {{ role }}. About 20 seconds…{% else %}Asking {{ label }} for about 40 employers and a few job boards. Up to a minute…{% endif %}</span>
 </div>
 {% if states.suggest and states.suggest.state == "failed" %}<div class="alert bad">The suggestion did not finish: {{ states.suggest.error }}</div>{% endif %}
 {% if states.industries and states.industries.state == "failed" %}<div class="alert bad">The industry list did not finish: {{ states.industries.error }}</div>{% endif %}
@@ -15,10 +15,10 @@
   {% if watched %}<div class="chips" style="margin-top:.5rem">{% for c in watched[:60] %}<span class="chip {{ 'have' if c.source }}">{{ c.name }}</span>{% endfor %}{% if watched|length > 60 %}<span class="chip">and {{ watched|length - 60 }} more</span>{% endif %}</div>{% endif %}
 </div>
 
-<h2>Find companies that fit you</h2>
+<h2>Find employers that fit you</h2>
 {% if connected %}
 <div class="card">
-  <p class="sub" style="margin-top:0">{{ label }} can suggest companies across every industry that hires for {{ role }}, not only the one you are in now. Choose where to look, then ask.</p>
+  <p class="sub" style="margin-top:0">{{ label }} can suggest employers across every industry that hires for {{ role }}, not only the one you are in now, with colleges and universities when they hire for it too, plus job boards where these roles are posted. Choose where to look, then ask.</p>
   {% if not industries %}
   <form method="post" action="/setup/companies/industries" class="actions" style="margin-top:0">
     <button class="btn small" type="submit">Show industries that hire for {{ role }}</button>
@@ -42,13 +42,13 @@
     <fieldset class="wiz-set">
       <legend>Kinds of employer <span class="sub small">(leave all unticked for any)</span></legend>
       <div class="wiz-chips">
-        {% for k, text in kinds.items() %}<label class="wiz-chip"><input type="checkbox" name="kind" value="{{ k }}" {{ "checked" if k in (prefs.kinds or []) }}><span>{{ {"bigtech": "Big tech (FAANG and similar)", "enterprise": "Large companies", "midsize": "Mid-size", "startup": "Startups", "nonprofit": "Nonprofits", "public": "Government and universities"}[k] }}</span></label>{% endfor %}
+        {% for k, text in kinds.items() %}<label class="wiz-chip"><input type="checkbox" name="kind" value="{{ k }}" {{ "checked" if k in (prefs.kinds or []) }}><span>{{ {"bigtech": "Big tech (FAANG and similar)", "enterprise": "Large companies", "midsize": "Mid-size", "startup": "Startups", "nonprofit": "Nonprofits", "government": "Government", "highered": "Colleges and universities"}.get(k, k) }}</span></label>{% endfor %}
       </div>
     </fieldset>
     {% if areas %}
     <label class="check" style="margin-top:.8rem"><input type="checkbox" name="local" value="1" {{ "checked" if prefs.local or prefs.local is not defined }}><span>Include well-known employers based in {{ areas|join(", ") }}</span></label>
     {% endif %}
-    <div class="actions"><button class="btn small" type="submit">Find about 40 companies</button><small>Asking again never repeats a company it already suggested.</small></div>
+    <div class="actions"><button class="btn small" type="submit">Find about 40 employers and job boards</button><small>Leave the kinds unticked and {{ label }} decides whether colleges and universities fit {{ role }}. Asking again never repeats a suggestion.</small></div>
   </form>
 </div>
 {% else %}<p class="sub small">Connect an AI at step 2 to get suggestions drawn from your own history.</p>{% endif %}
@@ -60,23 +60,49 @@
 <form method="post" action="/setup/companies/add" class="card" id="co-form">
   <div class="wiz-row"><b>{{ suggestions|length }} suggestion{{ "s" if suggestions|length != 1 }}</b>
     <span class="inline"><button class="btn small ghost" type="button" data-tick="all">Tick all</button><button class="btn small ghost" type="button" data-tick="none">Untick all</button></span></div>
-  <p class="sub small">AI suggestions come from the model's memory and may be out of date, so check each name is a real company you would work for. Where {{ app_name() }} finds a job board it can read, it watches it; the others are kept under More → Careers pages for you to check by hand.</p>
+  {% if higher_ed.why %}<p class="sub small"><b>Colleges and universities:</b> {{ higher_ed.why }}{% if not higher_ed.relevant %} Tick “Colleges and universities” above to ask for some anyway.{% endif %}</p>{% endif %}
+  <p class="sub small">AI suggestions come from the model's memory and may be out of date, so check each name is a real employer you would work for. Where {{ app_name() }} finds a job board it can read, it watches it; the others are kept under More → Careers pages for you to check by hand.</p>
   <div class="picklist wiz-pick">
     {% for group in suggestions | groupby("sector", default="Other") %}
     <fieldset class="wiz-group"><legend><b>{{ group.grouper }}</b> <span class="sub small">({{ group.list|length }})</span>
       <button class="btn small ghost" type="button" data-tick-group>Tick these</button></legend>
     {% for s in group.list %}
-    <label class="check"><input type="checkbox" name="sid" value="{{ s.id }}"><span><b>{{ s.company }}</b><span class="sub small" style="display:block">{{ s.reason }}</span></span></label>
+    {% set et = (s.payload or {}).employer_type if s.payload is mapping else "" %}
+    <label class="check"><input type="checkbox" name="sid" value="{{ s.id }}"><span><b>{{ s.company }}</b>{% if et and et != "company" %} <span class="chip">{{ {"higher_ed": "College or university", "government": "Government", "nonprofit": "Nonprofit"}.get(et, et) }}</span>{% endif %}<span class="sub small" style="display:block">{{ s.reason }}</span></span></label>
     {% endfor %}
     </fieldset>
     {% endfor %}
   </div>
-  <div class="actions"><button class="btn" type="submit">Watch the ticked companies</button><small>A few seconds per company.</small></div>
+  <div class="actions"><button class="btn" type="submit">Watch the ticked employers</button><small>A few seconds each.</small></div>
 </form>
 <div class="actions">
   {% if connected %}<form method="post" action="/setup/companies/suggest"><input type="hidden" name="how" value="more"><button class="btn small" type="submit">More like these</button></form>{% endif %}
   <form method="post" action="/setup/companies/dismiss"><button class="btn small ghost" type="submit">Clear this list</button></form>
 </div>
+{% endif %}
+
+{% if board_sugs or kept_boards %}
+<h2>Job boards for {{ role }}</h2>
+{% if board_sugs %}
+<form method="post" action="/setup/companies/boards" class="card" id="jb-form">
+  <p class="sub small" style="margin-top:0">Specialist boards where roles like yours are posted. {{ app_name() }} does not read job boards, so these are a list for you: open one now and then, or set an email alert there. Check each link goes where you expect; the suggestions come from the AI's memory.</p>
+  <div class="picklist">
+  {% for b in board_sugs %}{% set u = (b.payload or {}).url if b.payload is mapping else "" %}
+    <input type="hidden" name="shown" value="{{ b.id }}">
+    <label class="check"><input type="checkbox" name="bid" value="{{ b.id }}" checked><span><b>{{ b.company }}</b>{% if b.sector %} <span class="sub small">· {{ b.sector }}</span>{% endif %}
+      {% if u %}<a class="small" href="{{ u }}" target="_blank" rel="noopener noreferrer">{{ b.domain or u }}</a>{% endif %}
+      <span class="sub small" style="display:block">{{ b.reason }}</span></span></label>
+  {% endfor %}
+  </div>
+  <div class="actions"><button class="btn small" type="submit">Keep the ticked boards</button><small>Unticked ones are let go and not suggested again.</small></div>
+</form>
+{% endif %}
+{% if kept_boards %}
+<div class="card">
+  <b>Your job boards ({{ kept_boards|length }})</b><span class="sub small">, kept under Sources → Job boards</span>
+  <div class="chips" style="margin-top:.5rem">{% for b in kept_boards %}<a class="chip have" href="{{ b.url }}" target="_blank" rel="noopener noreferrer">{{ b.name }}</a>{% endfor %}</div>
+</div>
+{% endif %}
 {% endif %}
 
 <h2>Add one yourself</h2>

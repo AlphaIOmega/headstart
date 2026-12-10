@@ -90,7 +90,7 @@ def next_in_review(cfg: Config, job_id: int) -> dict | None:
 
 
 def queue(cfg: Config) -> dict:
-    from . import careers, followup, interviews, radar
+    from . import careers, followup, interviews, onboarding, radar
     ready = review_queue(cfg)
     submit = db.q("SELECT * FROM jobs WHERE status IN ('approved','filled') ORDER BY approved_at")
     for j in submit:
@@ -106,6 +106,7 @@ def queue(cfg: Config) -> dict:
     out = {"ready": ready, "submit": submit, "scored": scored, "followups": followup.due(),
            "replies": radar.pending(), "interviews": ivs, "goal": goal_state(cfg),
            "careers_due": careers.due_count(cfg),
+           "linkedin_export": onboarding.linkedin_requested(),
            "push_on": bool(((cfg.get("notify") or {}).get("ntfy") or {}).get("topic")),
            "radar_on": bool((cfg.get("radar") or {}).get("enabled"))}
     out["nothing"] = not (ready or submit or scored or ivs or out["followups"] or out["replies"])
@@ -121,7 +122,7 @@ def queue(cfg: Config) -> dict:
 # kind, the most urgent first (fit weighted by freshness), then by id.
 
 RANK = {"interview_soon": 100, "reply": 90, "confirm": 85, "claims": 80, "review": 70, "submit": 65,
-        "interview": 60, "followup": 50, "lead": 30, "careers": 20}
+        "interview": 60, "followup": 50, "lead": 30, "careers": 20, "linkedin_export": 10}
 WHY = {"interview_soon": "An interview within a day comes first.",
        "reply": "A reply may need an answer soon, so it comes before new roles.",
        "confirm": "Recording a submission keeps follow-ups and Applications right.",
@@ -131,7 +132,19 @@ WHY = {"interview_soon": "An interview within a day comes first.",
        "interview": "An interview in the next two days.",
        "followup": "No reply logged since you applied.",
        "lead": "A scored role without a packet yet.",
-       "careers": "Careers pages Headstart cannot read for you."}
+       "careers": "Careers pages Headstart cannot read for you.",
+       "linkedin_export": "You asked LinkedIn for your data export during Setup; adding it fills in your career bank."}
+
+
+def _since(iso: str | None) -> str:
+    """"just now", "5 hours ago", "2 days ago": local-time-free wording for how long ago something was."""
+    mins = int(age_minutes(iso) or 0) if iso else 0
+    if mins < 60:
+        return "just now"
+    if mins < 48 * 60:
+        h = mins // 60
+        return f"{h} hour{'s' if h != 1 else ''} ago"
+    return f"{mins // 1440} days ago"
 
 
 def actions(cfg: Config, q: dict) -> list[dict]:
@@ -190,6 +203,11 @@ def actions(cfg: Config, q: dict) -> list[dict]:
         n = q["careers_due"]
         out.append({"kind": "careers", "u": 0, "id": 0, "heading": f"{n} careers page{'s' if n != 1 else ''} to check",
                     "detail": "Headstart cannot read these for you.", "action": "Take a look", "href": "/careers"})
+    if q.get("linkedin_export"):
+        out.append({"kind": "linkedin_export", "u": 0, "id": 0, "heading": "Add your LinkedIn data export when it arrives",
+                    "detail": f"Requested {_since(q['linkedin_export'].get('at'))}. LinkedIn emails the download link, "
+                              "sometimes up to 24 hours later.",
+                    "action": "Add the export", "href": "/setup/history"})
     out.sort(key=lambda a: (-RANK[a["kind"]], -(a["u"] or 0), a["id"]))
     for a in out:
         a["why"] = WHY[a["kind"]]

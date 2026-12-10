@@ -116,7 +116,12 @@ def extra(purpose: str, prompt: str, profile: dict) -> dict:
                 "gap": ""}
     if purpose == "discover":
         return {"companies": [{"name": "Example Healthtech Co", "domain": "example-healthtech.com", "sector": "healthtech",
-                               "why": "mock"}]}
+                               "employer_type": "company", "why": "mock"},
+                              {"name": "Example State University", "domain": "example.edu", "sector": "Higher education",
+                               "employer_type": "higher_ed", "why": "mock: a large central IT and analytics office"}],
+                "job_boards": [{"name": "Example Higher Ed Jobs", "url": "https://jobs.example.org", "focus": "college and university jobs",
+                                "why": "mock: staff roles at colleges are posted here"}],
+                "higher_ed": {"relevant": True, "why": "(demo) Universities hire many people for roles like these."}}
     return {}
 
 
